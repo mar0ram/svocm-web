@@ -125,12 +125,18 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     container.appendChild(targetContainer);
                 }
             } else {
-                // 内側の入れ子節：主節骨格のSVOCブロックは外枠・バッジを骨格カラーにし、内部要素はグレー維持
+                // 内側の入れ子節：主節骨格のSVOCブロックは外枠・バッジを骨格カラーにし、従属節内のS/O/C項ブロックや付加疑問節・挿入節等にも外枠ロールバッジを表示
                 const subLv = clampGrayLevel(itemGrayLevel);
                 const isApposGroup = item.role === "同格";
                 const isMainSkeletonGroup =
                     !forceGrayScale &&
                     ["S", "V", "O", "C", "強調部分", "同格"].includes(safeRole);
+                const isNestedArgGroup =
+                    ["S", "O", "C", "強調部分", "同格"].includes(safeRole);
+                const isNotableModClauseGroup = Boolean(
+                    item.clause_type &&
+                    /付加疑問|挿入|付帯状況|同格節|同格・敷衍|敷衍・独立節|文同格|関係詞節\[外置\]/.test(item.clause_type)
+                );
                 const allApposItems =
                     isApposGroup &&
                     item.sub_chunks.every((sc) => sc.role === "同格" || sc.role === "Conj");
@@ -142,7 +148,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv);
                 const showGroupRoleBadge =
                     (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) ||
-                    (isMainSkeletonGroup && !isApposGroup);
+                    (isMainSkeletonGroup && !isApposGroup) ||
+                    (isNestedArgGroup && !allApposItems) ||
+                    isNotableModClauseGroup;
                 if (showGroupRoleBadge) {
                     const groupRoleBadge = document.createElement("span");
                     groupRoleBadge.className = "chunk-role";
