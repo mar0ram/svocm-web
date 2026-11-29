@@ -137,7 +137,10 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 safeRole === "M" ||
                 safeRole === "関係詞" ||
                 safeRole === "間接疑問" ||
-                safeRole === "前置詞";
+                safeRole === "前置詞" ||
+                safeRole === "to不定詞" ||
+                safeRole === "動名詞" ||
+                safeRole === "分詞";
             const colorClass = forceGrayScale || isModRole ? itemShadeClass : `role-${safeRole}`;
             container.appendChild(createInlineChunkChip(item.text, roleLabel, colorClass, item.coord_group));
         }

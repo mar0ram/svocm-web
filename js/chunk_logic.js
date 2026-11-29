@@ -12,6 +12,11 @@ export function isCoordContainerRole(role) {
     return role === "並列述部" || role === "並列節";
 }
 
+// to不定詞（名詞的／形容詞的／副詞的用法）のロールかどうか判定するヘルパー
+export function isToInfinitiveRole(role) {
+    return String(role || "").trim().startsWith("to不定詞");
+}
+
 // 同格・敷衍チャンクかどうか判定するヘルパー
 export function isAppositiveChunk(chunk) {
     if (!chunk) return false;
@@ -34,6 +39,7 @@ export function shouldUseEqualSep(prevChunk, currChunk) {
 export function getSafeRoleClassName(role) {
     const str = String(role || "").trim();
     if (str === "C / M") return "C";
+    if (isToInfinitiveRole(str)) return "to不定詞";
     return str.replace(/[+\s/]+/g, "");
 }
 
@@ -62,7 +68,10 @@ export function computeCoordGroupGrayMap(chunkList, fallbackLevel = 0) {
 // サブチャンクが後置修飾を受ける被修飾語（先行詞・主要部名詞句）かどうか判定するヘルパー
 export function isAdnominalHeadSubChunk(sub, parentChunk = null) {
     if (!sub) return false;
-    if (["関係詞", "間接疑問", "Conj", "V", "動名詞", "分詞", "前置詞", "並列述部", "並列節"].includes(sub.role)) {
+    if (
+        ["関係詞", "間接疑問", "Conj", "V", "動名詞", "分詞", "前置詞", "並列述部", "並列節"].includes(sub.role) ||
+        isToInfinitiveRole(sub.role)
+    ) {
         return false;
     }
     if (sub.clause_type && /関係詞|接触節|分詞句|同格節|後置修飾|前置詞/.test(sub.clause_type)) {
@@ -84,8 +93,10 @@ export function hasAdnominalModifierSubChunk(chunk) {
     if (chunk.clause_type && /節|構文|不定詞|動名詞|動詞|前置詞|並列/.test(chunk.clause_type)) {
         return false;
     }
-    const hasPredicateOrPrep = chunk.sub_chunks.some((s) =>
-        ["V", "動名詞", "分詞", "前置詞", "並列述部", "並列節"].includes(s.role)
+    const hasPredicateOrPrep = chunk.sub_chunks.some(
+        (s) =>
+            ["V", "動名詞", "分詞", "前置詞", "並列述部", "並列節"].includes(s.role) ||
+            isToInfinitiveRole(s.role)
     );
     if (hasPredicateOrPrep) return false;
 
@@ -130,7 +141,10 @@ export function hasRelativeModifierSubChunk(chunk) {
 const RELATIVE_WORD_REGEX = /^(who|whom|whose|which|that|where|when|why|what|whatever|whoever|whomever|whichever|wherever|whenever|however)$/i;
 const CLEFT_RELATIVE_PRONOUN_REGEX = /^(who|whom|whose|which)$/i;
 const PREP_RELATIVE_REGEX = /^(in|on|at|to|for|from|with|by|of|about|through|under|over|between|among|into|onto|upon|within|without|during|after|before|against|toward|towards)\s+(which|whom|whose)$/i;
+const PARTITIVE_RELATIVE_REGEX = /\bof\s+(which|whom|whose)\b/i;
+const QUASI_RELATIVE_REGEX = /^(as|than|but)$/i;
 const FREE_REL_REGEX = /^(what|whatever|whoever|whomever|whichever|wherever|whenever|however)$/i;
+const FREE_REL_PHRASE_REGEX = /^(however|whatever|whichever)\s+/i;
 const INTERROGATIVE_WORD_REGEX = /^(who|whom|whose|which|what|when|where|why|how|whether|if)$/i;
 const INTERROGATIVE_NO_IF_REGEX = /^(who|whom|whose|which|what|when|where|why|how|whether)$/i;
 const INTERROGATIVE_PHRASE_LEAD_REGEX = /^(what|which|whose|how)\s+/i;
@@ -180,8 +194,14 @@ function isSentenceInitialQuestionOrExclamative(chunk, tokens, fullText = "") {
     while (prevIdx >= 0 && /^["“‘``(\[]$/.test(tokens[prevIdx].text)) {
         prevIdx--;
     }
-    const isAtSentenceStart = prevIdx < 0 || /^[.!?]$/.test(tokens[prevIdx].text);
-    if (!isAtSentenceStart) return false;
+    const prevTok = prevIdx >= 0 ? tokens[prevIdx] : null;
+    const isAtClauseStart =
+        prevIdx < 0 ||
+        /^[.!?;:—–]$/.test(prevTok.text) ||
+        prevTok.dep === "cc" ||
+        prevTok.pos === "CCONJ" ||
+        /^(and|but|or|yet)$/i.test(prevTok.text);
+    if (!isAtClauseStart) return false;
 
     for (let i = tokIdx + 1; i < tokens.length; i++) {
         const tText = tokens[i].text;
@@ -387,16 +407,31 @@ function isRelativeChunkText(
     text,
     isInsideRelClause,
     isQuestionOrExclamativeStart,
-    parentClauseType = ""
+    parentClauseType = "",
+    origRole = "",
+    idx = 0
 ) {
     const clean = String(text || "").trim();
     if (!clean) return false;
-    const isCleftClause = /強調構文/.test(parentClauseType || "");
+    const pType = String(parentClauseType || "");
+    const isCleftClause = /強調構文/.test(pType);
     if (isCleftClause && /^that$/i.test(clean)) return false;
-    if (/関係形容詞/.test(parentClauseType || "") && REL_ADJ_PHRASE_REGEX.test(clean)) {
+    if (/関係形容詞/.test(pType) && REL_ADJ_PHRASE_REGEX.test(clean)) {
+        return true;
+    }
+    if (/複合関係詞/.test(pType) && idx === 0 && FREE_REL_PHRASE_REGEX.test(clean)) {
         return true;
     }
     if (PREP_RELATIVE_REGEX.test(clean)) return true;
+    if (isInsideRelClause && PARTITIVE_RELATIVE_REGEX.test(clean)) return true;
+    if (
+        isInsideRelClause &&
+        idx === 0 &&
+        ["S", "O", "C"].includes(origRole) &&
+        QUASI_RELATIVE_REGEX.test(clean)
+    ) {
+        return true;
+    }
     if (isCleftClause && CLEFT_RELATIVE_PRONOUN_REGEX.test(clean)) return true;
     if (isInsideRelClause && RELATIVE_WORD_REGEX.test(clean)) return true;
     if (!isQuestionOrExclamativeStart && FREE_REL_REGEX.test(clean)) return true;
@@ -553,7 +588,7 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
             } else if (
                 idx <= 1 &&
                 !isConjunctiveAdverbHoweverChunk(c, tokens) &&
-                isRelativeChunkText(c.text, isRelContext, isQOrExcl, parentClauseType)
+                isRelativeChunkText(c.text, isRelContext, isQOrExcl, parentClauseType, origRole, idx)
             ) {
                 const relLabel = `関係詞${caseSuffix}`;
                 c.role = "関係詞";
@@ -652,12 +687,12 @@ export function joinChunkSpanText(chunkSlice, tokens) {
                     const isClosingDoubleQuote = curr === '"' && inDoubleQuote;
                     const isAfterOpeningDoubleQuote = prev === '"' && inDoubleQuote;
                     const noSpaceBeforeCurr =
-                        /^[,.;:!?)}\]”’'']$/.test(curr) ||
-                        /^(n't|'s|'re|'ve|'ll|'d|'m|')$/i.test(curr) ||
+                        /^[,.;:!?)}\]”’''%]$/.test(curr) ||
+                        /^(n['’]t|['’]s|['’]re|['’]ve|['’]ll|['’]d|['’]m|['’])$/i.test(curr) ||
                         curr === "-" ||
                         isClosingDoubleQuote;
                     const noSpaceAfterPrev =
-                        /^[(\[{“‘``]$/.test(prev) ||
+                        /^[(\[{“‘``$¥€£]$/.test(prev) ||
                         prev === "-" ||
                         isAfterOpeningDoubleQuote;
                     if (!noSpaceBeforeCurr && !noSpaceAfterPrev) {

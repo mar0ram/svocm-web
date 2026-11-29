@@ -2,6 +2,7 @@
 .pattern-header {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 18px;
 }
@@ -238,7 +239,7 @@
 :is(.role-S, .role-V, .role-VC, .role-O, .role-C,
     .role-強調部分, .role-同格,
     .role-M, .role-関係詞, .role-間接疑問, .role-前置詞,
-    .role-動名詞, .role-分詞, .role-並列述部, .role-並列節,
+    .role-動名詞, .role-分詞, .role-to不定詞, .role-並列述部, .role-並列節,
     .role-Conj, .m-shade-0, .m-shade-1, .m-shade-2, .m-shade-3) {
     border-color: var(--role-border);
     background-color: var(--role-bg);
@@ -309,6 +310,7 @@
 .role-前置詞,
 .role-動名詞,
 .role-分詞,
+.role-to不定詞,
 .role-並列述部,
 .role-並列節,
 .m-shade-0 {

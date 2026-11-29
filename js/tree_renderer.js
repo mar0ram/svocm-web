@@ -10,7 +10,8 @@ import {
   hasAdnominalModifierSubChunk,
   hasRelativeModifierSubChunk,
   isAdnominalHeadSubChunk,
-  isCoordContainerRole
+  isCoordContainerRole,
+  isToInfinitiveRole
 } from "./chunk_logic.js";
 
 // 品詞の日本語表記マップ
@@ -73,6 +74,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     前置詞: { fill: "#f1f5f9", stroke: "#94a3b8", badge: "#64748b", text: "#1e293b" },
     動名詞: { fill: "#f1f5f9", stroke: "#94a3b8", badge: "#64748b", text: "#1e293b" },
     分詞: { fill: "#f1f5f9", stroke: "#94a3b8", badge: "#64748b", text: "#1e293b" },
+    to不定詞: { fill: "#f1f5f9", stroke: "#94a3b8", badge: "#64748b", text: "#1e293b" },
     並列述部: { fill: "#e2e8f0", stroke: "#64748b", badge: "#475569", text: "#0f172a" },
     並列節: { fill: "#e2e8f0", stroke: "#64748b", badge: "#475569", text: "#0f172a" },
     関係詞: { fill: "#f8fafc", stroke: "#cbd5e1", badge: "#94a3b8", text: "#334155" },
@@ -117,6 +119,9 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         return roleStyle["強調部分"];
       }
       return mShadeStyles[clamped];
+    }
+    if (isToInfinitiveRole(role)) {
+      return roleStyle["to不定詞"];
     }
     return roleStyle[role] || roleStyle.Other;
   }
@@ -565,7 +570,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const isCorrelativeForVerb =
         nodesSlice[0].chunkRole === "Conj" &&
         CORRELATIVE_LEAD_REGEX.test(String(leadText).trim()) &&
-        nodesSlice[1].chunkRole === "V";
+        (nodesSlice[1].chunkRole === "V" || isToInfinitiveRole(nodesSlice[1].chunkRole));
 
       if (!isCorrelativeForVerb) {
         const restTree = buildClauseTreeFromNodes(nodesSlice.slice(1), false, inModClause, grayLevel);
@@ -582,7 +587,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     //    （助動詞＋副詞＋本動詞、句動詞粒子、および部分倒置 Aux + S + V の分割Vは除外）
     let vIndicesAll = [];
     nodesSlice.forEach((n, idx) => {
-      if (n.chunkRole !== "V") return;
+      if (n.chunkRole !== "V" && !isToInfinitiveRole(n.chunkRole)) return;
       if (vIndicesAll.length === 0) {
         vIndicesAll.push(idx);
         return;
@@ -679,7 +684,12 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         .some((n) => n.chunkRole === "Conj");
       const onlyVerbsAndConjBetween = nodesSlice
         .slice(firstVIdx, lastVIdx + 1)
-        .every((n) => n.chunkRole === "V" || n.chunkRole === "Conj");
+        .every(
+          (n) =>
+            n.chunkRole === "V" ||
+            isToInfinitiveRole(n.chunkRole) ||
+            n.chunkRole === "Conj"
+        );
       const hasSharedArgsAfterLastV = nodesSlice
         .slice(lastVIdx + 1)
         .some((n) => n.chunkRole === "O" || n.chunkRole === "C" || n.chunkRole === "M");
@@ -826,18 +836,42 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       }
     }
 
-    const isVerbalRole = (r) => r === "V" || r === "動名詞" || r === "分詞";
+    const isVerbalRole = (r) =>
+      r === "V" || r === "動名詞" || r === "分詞" || isToInfinitiveRole(r);
     const vIdx = nodesSlice.findIndex((n) => isVerbalRole(n.chunkRole));
     if (vIdx === -1) {
-      const allParallelClauses = nodesSlice.every((n) => n.chunkRole === "並列節");
+      const hasParallelClause = nodesSlice.some((n) => n.chunkRole === "並列節");
+      const allParallelOrClauseMod =
+        hasParallelClause &&
+        nodesSlice.every(
+          (n) =>
+            n.chunkRole === "並列節" ||
+            n.chunkRole === "M" ||
+            n.chunkRole === "Conj"
+        );
+      const startsWithPrep = nodesSlice[0].chunkRole === "前置詞";
       let cur = nodesSlice[0];
       for (let i = 1; i < nodesSlice.length; i++) {
         const isTop = isTopSentence && i === nodesSlice.length - 1;
         let lbl;
         let mRole;
-        if (allParallelClauses) {
-          lbl = isTop ? "文 (重文)" : "節 + 節";
+        if (allParallelOrClauseMod) {
+          if (isTop) {
+            lbl = "文 (重文)";
+          } else if (nodesSlice[i].chunkRole === "M") {
+            const mLbl = String(
+              nodesSlice[i].label || nodesSlice[i].displayRoleLabel || ""
+            );
+            lbl = mLbl.includes("挿入") ? "節 + 挿入節" : "節 + M";
+          } else {
+            lbl = "節 + 節";
+          }
           mRole = isTop ? "Sentence" : "VP";
+        } else if (startsWithPrep) {
+          lbl = isTop
+            ? "文 (Sentence)"
+            : (i === nodesSlice.length - 1 ? "PP (前置詞句)" : "PP");
+          mRole = isTop ? "Sentence" : "M";
         } else {
           lbl = (cur.chunkRole === "S" && nodesSlice[i].chunkRole === "C") ? "S + C" : (isTop ? "文 (Sentence)" : "句");
           mRole = isTop ? "Sentence" : "Phrase";
@@ -893,7 +927,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const isLastRight = (i === nodesSlice.length - 1) && (vIdx === 0);
 
       if (i <= lastVIdx) {
-        if (nextRole === "V") {
+        if (nextRole === "V" || isToInfinitiveRole(nextRole)) {
           const isParticle = nextNode.tokens && nextNode.tokens.every((t) => t.tag === "RP" || t.dep === "prt");
           if (isParticle) {
             const prtText = nextNode.tokens.map((t) => t.text).join(" ");
@@ -986,7 +1020,11 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     if (
       !item.clauseType &&
       !isCoordContainerRole(item.role) &&
-      !childNodes.some((n) => ["V", "動名詞", "分詞", "並列述部", "並列節"].includes(n.chunkRole))
+      !childNodes.some(
+        (n) =>
+          ["V", "動名詞", "分詞", "並列述部", "並列節"].includes(n.chunkRole) ||
+          isToInfinitiveRole(n.chunkRole)
+      )
     ) {
       combined = childNodes[0];
       for (let i = 1; i < childNodes.length; i++) {
