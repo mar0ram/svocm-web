@@ -1037,10 +1037,64 @@ export function buildDisplayChunksHierarchy(rawChunkList, tokens, isTopLevel = f
                 return false;
             });
 
-        // 4-A. 動詞単体の並列＋共通の目的語/補語（例: He [bought, cooked, and ate] the fish.）
-        const onlyVerbsAndConjBetween = collapsedList
-            .slice(firstVIdx, lastVIdx + 1)
-            .every((c) => c.role === "V" || c.role === "Conj");
+        // 4-A. 動詞単体の並列＋共通の目的語/補語（例: He [bought, cooked, and ate] the fish. / carefully designed and thoroughly tested a new algorithm）
+        const isSimpleAdvModChunk = (ch) => {
+            if (
+                !ch ||
+                ch.role !== "M" ||
+                ch.clause_type ||
+                (Array.isArray(ch.sub_chunks) && ch.sub_chunks.length > 0)
+            ) {
+                return false;
+            }
+            if (NOT_ONLY_LEAD_REGEX.test(String(ch.text || "").trim())) {
+                return false;
+            }
+            if (!Array.isArray(tokens) || typeof ch.start !== "number" || typeof ch.end !== "number") {
+                return false;
+            }
+            const spanToks = tokens.filter(
+                (t) => t.id >= ch.start && t.id <= ch.end && t.pos !== "PUNCT"
+            );
+            return (
+                spanToks.length > 0 &&
+                spanToks.every(
+                    (t) =>
+                        t.pos === "ADV" ||
+                        t.pos === "PART" ||
+                        t.dep === "advmod" ||
+                        t.dep === "neg"
+                )
+            );
+        };
+
+        const betweenVerbSlice = collapsedList.slice(firstVIdx, lastVIdx + 1);
+        const onlyVerbsAndConjBetween = betweenVerbSlice.every(
+            (c) => c.role === "V" || c.role === "Conj"
+        );
+        const onlyVerbsConjAndAdvBetween =
+            !onlyVerbsAndConjBetween &&
+            betweenVerbSlice.every(
+                (c) => c.role === "V" || c.role === "Conj" || isSimpleAdvModChunk(c)
+            );
+        const firstVChunk = collapsedList[firstVIdx];
+        const hasSharedHeadArgAfterLastV =
+            Array.isArray(tokens) &&
+            typeof firstVChunk.start === "number" &&
+            typeof firstVChunk.end === "number" &&
+            collapsedList.slice(lastVIdx + 1).some(
+                (c) =>
+                    (c.role === "O" || c.role === "C" || c.role === "C / M") &&
+                    typeof c.start === "number" &&
+                    typeof c.end === "number" &&
+                    tokens.some(
+                        (t) =>
+                            t.id >= c.start &&
+                            t.id <= c.end &&
+                            t.head_id >= firstVChunk.start &&
+                            t.head_id <= firstVChunk.end
+                    )
+            );
         const hasSharedArgsAfterLastV = collapsedList
             .slice(lastVIdx + 1)
             .some((c) => c.role === "O" || c.role === "C" || c.role === "M");
@@ -1049,10 +1103,26 @@ export function buildDisplayChunksHierarchy(rawChunkList, tokens, isTopLevel = f
             !hasSubjBetweenFirstTwoV &&
             hasConjBetweenVerbs &&
             !hasFlatCorrelativeVerbConj &&
-            onlyVerbsAndConjBetween &&
-            hasSharedArgsAfterLastV
+            (
+                (onlyVerbsAndConjBetween && hasSharedArgsAfterLastV) ||
+                (onlyVerbsConjAndAdvBetween && hasSharedHeadArgAfterLastV)
+            )
         ) {
             let vSpanStart = firstVIdx;
+            while (
+                onlyVerbsConjAndAdvBetween &&
+                vSpanStart > 0 &&
+                isSimpleAdvModChunk(collapsedList[vSpanStart - 1]) &&
+                tokens.some(
+                    (t) =>
+                        t.id >= collapsedList[vSpanStart - 1].start &&
+                        t.id <= collapsedList[vSpanStart - 1].end &&
+                        t.head_id >= firstVChunk.start &&
+                        t.head_id <= firstVChunk.end
+                )
+            ) {
+                vSpanStart -= 1;
+            }
             if (
                 vSpanStart > 0 &&
                 collapsedList[vSpanStart - 1].role === "Conj" &&

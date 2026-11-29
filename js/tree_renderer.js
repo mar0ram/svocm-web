@@ -10,6 +10,7 @@ import {
   hasAdnominalModifierSubChunk,
   hasRelativeModifierSubChunk,
   isAdnominalHeadSubChunk,
+  isAppositiveChunk,
   isCoordContainerRole,
   isToInfinitiveRole
 } from "./chunk_logic.js";
@@ -216,6 +217,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       groups.push({
         role: ch.role,
         displayRole: dispRole,
+        clauseType: ch.clause_type || null,
         grayLevel: leafGrayLevel,
         inModClause: nextInMod,
         coordGroup: ch.coord_group || null,
@@ -388,6 +390,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   const leafChunkNodes = groups.map((grp) => {
     const node = buildIntraGroupTree(grp.tokens, grp.displayRole || grp.role, grp.role, grp.inModClause, grp.grayLevel);
     node.chunkRole = grp.role;
+    node.clauseType = grp.clauseType || null;
     node.displayRoleLabel = grp.displayRole || grp.role;
     node.tokens = grp.tokens;
     node.inModClause = grp.inModClause;
@@ -677,25 +680,82 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         nodesSlice[secondVIdx].tokens &&
         nodesSlice[secondVIdx].tokens.every((t) => t.tag === "RP" || t.dep === "prt");
 
-      // 2-A. 動詞単体の並列＋共通の目的語/補語（例: He [bought, cooked, and ate] the fish.）
+      // 2-A. 動詞単体の並列＋共通の目的語/補語（例: He [bought, cooked, and ate] the fish. / carefully designed and thoroughly tested a new algorithm）
       //      先に動詞同士を1つの「V (並列動詞)」ノードに結合し、続けて後続の共通目的語・補語と結合させる
+      const isSimpleAdvModNode = (n) => {
+        if (!n || n.chunkRole !== "M" || n.isClauseContainer || n.clauseType) {
+          return false;
+        }
+        if (!Array.isArray(n.tokens) || n.tokens.length === 0) {
+          return false;
+        }
+        const txt = n.tokens.map((t) => t.text).join(" ").trim();
+        if (NOT_ONLY_LEAD_REGEX.test(txt)) {
+          return false;
+        }
+        return n.tokens.every(
+          (t) =>
+            t.pos === "ADV" ||
+            t.pos === "PART" ||
+            t.dep === "advmod" ||
+            t.dep === "neg"
+        );
+      };
+
       const hasConjBetweenVerbs = nodesSlice
         .slice(firstVIdx + 1, lastVIdx)
         .some((n) => n.chunkRole === "Conj");
-      const onlyVerbsAndConjBetween = nodesSlice
-        .slice(firstVIdx, lastVIdx + 1)
-        .every(
+      const betweenVerbSlice = nodesSlice.slice(firstVIdx, lastVIdx + 1);
+      const onlyVerbsAndConjBetween = betweenVerbSlice.every(
+        (n) =>
+          n.chunkRole === "V" ||
+          isToInfinitiveRole(n.chunkRole) ||
+          n.chunkRole === "Conj"
+      );
+      const onlyVerbsConjAndAdvBetween =
+        !onlyVerbsAndConjBetween &&
+        betweenVerbSlice.every(
           (n) =>
             n.chunkRole === "V" ||
             isToInfinitiveRole(n.chunkRole) ||
-            n.chunkRole === "Conj"
+            n.chunkRole === "Conj" ||
+            isSimpleAdvModNode(n)
         );
+      const firstVTokenIds = new Set(
+        (nodesSlice[firstVIdx].tokens || []).map((t) => t.id)
+      );
+      const hasSharedHeadArgAfterLastV =
+        firstVTokenIds.size > 0 &&
+        nodesSlice
+          .slice(lastVIdx + 1)
+          .some(
+            (n) =>
+              (n.chunkRole === "O" || n.chunkRole === "C" || n.chunkRole === "C / M") &&
+              Array.isArray(n.tokens) &&
+              n.tokens.some((t) => firstVTokenIds.has(t.head_id))
+          );
       const hasSharedArgsAfterLastV = nodesSlice
         .slice(lastVIdx + 1)
         .some((n) => n.chunkRole === "O" || n.chunkRole === "C" || n.chunkRole === "M");
 
-      if (!hasSubjBetweenFirstTwoV && !isPhrasalVerbSplit && hasConjBetweenVerbs && onlyVerbsAndConjBetween && hasSharedArgsAfterLastV) {
+      if (
+        !hasSubjBetweenFirstTwoV &&
+        !isPhrasalVerbSplit &&
+        hasConjBetweenVerbs &&
+        (
+          (onlyVerbsAndConjBetween && hasSharedArgsAfterLastV) ||
+          (onlyVerbsConjAndAdvBetween && hasSharedHeadArgAfterLastV)
+        )
+      ) {
         let vSpanStart = firstVIdx;
+        while (
+          onlyVerbsConjAndAdvBetween &&
+          vSpanStart > 0 &&
+          isSimpleAdvModNode(nodesSlice[vSpanStart - 1]) &&
+          nodesSlice[vSpanStart - 1].tokens.some((t) => firstVTokenIds.has(t.head_id))
+        ) {
+          vSpanStart -= 1;
+        }
         if (vSpanStart > 0 && nodesSlice[vSpanStart - 1].chunkRole === "Conj") {
           const prevTxt = nodesSlice[vSpanStart - 1].tokens
             ? nodesSlice[vSpanStart - 1].tokens.map((t) => t.text).join(" ")
@@ -705,22 +765,70 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           }
         }
         const vSeq = nodesSlice.slice(vSpanStart, lastVIdx + 1);
+        const vWithAdvSeq = [];
+        let vi = 0;
+        while (vi < vSeq.length) {
+          if (isSimpleAdvModNode(vSeq[vi])) {
+            let vj = vi + 1;
+            while (vj < vSeq.length && isSimpleAdvModNode(vSeq[vj])) {
+              vj++;
+            }
+            if (
+              vj < vSeq.length &&
+              (vSeq[vj].chunkRole === "V" || isToInfinitiveRole(vSeq[vj].chunkRole))
+            ) {
+              let vUnit = vSeq[vj];
+              const unitToks = [...(vUnit.tokens || [])];
+              for (let ak = vj - 1; ak >= vi; ak--) {
+                vUnit = mergeTwoNodes(vSeq[ak], vUnit, "M + V", "V", inModClause, grayLevel);
+                unitToks.unshift(...(vSeq[ak].tokens || []));
+              }
+              vUnit.chunkRole = "V";
+              vUnit.tokens = unitToks;
+              vWithAdvSeq.push(vUnit);
+              vi = vj + 1;
+              continue;
+            }
+            if (vWithAdvSeq.length > 0 && vWithAdvSeq[vWithAdvSeq.length - 1].chunkRole === "V") {
+              let vUnit = vWithAdvSeq.pop();
+              const unitToks = [...(vUnit.tokens || [])];
+              for (let ak = vi; ak < vj; ak++) {
+                vUnit = mergeTwoNodes(vUnit, vSeq[ak], "V + M", "V", inModClause, grayLevel);
+                unitToks.push(...(vSeq[ak].tokens || []));
+              }
+              vUnit.chunkRole = "V";
+              vUnit.tokens = unitToks;
+              vWithAdvSeq.push(vUnit);
+              vi = vj;
+              continue;
+            }
+          }
+          vWithAdvSeq.push(vSeq[vi]);
+          vi++;
+        }
+
         const mergedVItems = [];
         let m = 0;
-        while (m < vSeq.length) {
-          if (vSeq[m].chunkRole === "Conj" && m + 1 < vSeq.length) {
-            const cRight = mergeTwoNodes(vSeq[m], vSeq[m + 1], "Conj + V", "V", inModClause, grayLevel);
+        while (m < vWithAdvSeq.length) {
+          if (vWithAdvSeq[m].chunkRole === "Conj" && m + 1 < vWithAdvSeq.length) {
+            const cRight = mergeTwoNodes(vWithAdvSeq[m], vWithAdvSeq[m + 1], "Conj + V", "V", inModClause, grayLevel);
             cRight.chunkRole = "V";
+            cRight.tokens = [
+              ...(vWithAdvSeq[m].tokens || []),
+              ...(vWithAdvSeq[m + 1].tokens || [])
+            ];
             mergedVItems.push(cRight);
             m += 2;
           } else {
-            mergedVItems.push(vSeq[m]);
+            mergedVItems.push(vWithAdvSeq[m]);
             m++;
           }
         }
         let coordVNode = mergedVItems[0];
+        const allCoordVTokens = [...(coordVNode.tokens || [])];
         for (let k = 1; k < mergedVItems.length; k++) {
           const isLast = k === mergedVItems.length - 1;
+          allCoordVTokens.push(...(mergedVItems[k].tokens || []));
           coordVNode = mergeTwoNodes(
             coordVNode,
             mergedVItems[k],
@@ -731,6 +839,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           );
         }
         coordVNode.chunkRole = "V";
+        coordVNode.tokens = allCoordVTokens;
         nodesSlice = [
           ...nodesSlice.slice(0, vSpanStart),
           coordVNode,
@@ -949,7 +1058,12 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           mergeLabel = "述部 + S (真主語)";
         } else if (nextRole === "S") {
           mergeLabel = "V + S (倒置)";
-        } else if (nextRole === "同格") {
+        } else if (
+          isAppositiveChunk({
+            role: nextRole,
+            clause_type: nextNode.clauseType
+          })
+        ) {
           mergeLabel = "＝ 同格・敷衍";
         }
         if (nextRole === "O") hasSeenObjAfterV = true;
@@ -1045,6 +1159,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     combined.label = nodeLabel;
     combined.role = item.role;
     combined.chunkRole = item.role;
+    combined.clauseType = item.clauseType || null;
     combined.displayRoleLabel = item.displayRoleLabel || nodeLabel;
     combined.tokens = allChildTokens;
     combined.isClauseContainer = Boolean(item.clauseType) || isCoordContainerRole(item.role);
