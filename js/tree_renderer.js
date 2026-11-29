@@ -600,7 +600,35 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const hasSubjBetween = betweenSlice.some(
         (ch) => ch.chunkRole === "S" && ch.displayRoleLabel !== "S (真主語)"
       );
-      const hasSubjBeforePrevV = nodesSlice.slice(0, prevV).some(
+      let localClauseStart = 0;
+      for (let k = prevV - 1; k >= 0; k--) {
+        if (
+          nodesSlice[k].chunkRole === "V" ||
+          isToInfinitiveRole(nodesSlice[k].chunkRole) ||
+          nodesSlice[k].chunkRole === "Conj"
+        ) {
+          localClauseStart = k + 1;
+          break;
+        }
+        const prevToks = nodesSlice[k].tokens;
+        const nextToks = nodesSlice[k + 1].tokens;
+        if (
+          Array.isArray(prevToks) &&
+          prevToks.length > 0 &&
+          Array.isArray(nextToks) &&
+          nextToks.length > 0 &&
+          tokens.some(
+            (t) =>
+              t.id > prevToks[prevToks.length - 1].id &&
+              t.id < nextToks[0].id &&
+              /^[.!?;:]$/.test(t.text)
+          )
+        ) {
+          localClauseStart = k + 1;
+          break;
+        }
+      }
+      const hasSubjBeforePrevV = nodesSlice.slice(localClauseStart, prevV).some(
         (ch) => ch.chunkRole === "S" && ch.displayRoleLabel !== "S (真主語)"
       );
       const hasConjBetween = betweenSlice.some((ch) => ch.chunkRole === "Conj");
@@ -981,8 +1009,16 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
             ? "文 (Sentence)"
             : (i === nodesSlice.length - 1 ? "PP (前置詞句)" : "PP");
           mRole = isTop ? "Sentence" : "M";
+        } else if (
+          cur.chunkRole === "S" &&
+          ["O", "C", "C / M", "M"].includes(nodesSlice[i].chunkRole)
+        ) {
+          const rightRole =
+            nodesSlice[i].chunkRole === "C / M" ? "C" : nodesSlice[i].chunkRole;
+          lbl = `S + ${rightRole}`;
+          mRole = isTop ? "Sentence" : "Phrase";
         } else {
-          lbl = (cur.chunkRole === "S" && nodesSlice[i].chunkRole === "C") ? "S + C" : (isTop ? "文 (Sentence)" : "句");
+          lbl = isTop ? "文 (Sentence)" : "句";
           mRole = isTop ? "Sentence" : "Phrase";
         }
         cur = mergeTwoNodes(cur, nodesSlice[i], lbl, mRole, inModClause, grayLevel);

@@ -935,7 +935,28 @@ export function buildDisplayChunksHierarchy(rawChunkList, tokens, isTopLevel = f
                 ch.displayRoleLabel !== "S (真主語)" &&
                 ch.clause_type !== "真主語"
         );
-        const hasSubjBeforePrevV = collapsedList.slice(0, prevV).some(
+        let localClauseStart = 0;
+        for (let k = prevV - 1; k >= 0; k--) {
+            if (collapsedList[k].role === "V" || collapsedList[k].role === "Conj") {
+                localClauseStart = k + 1;
+                break;
+            }
+            if (
+                Array.isArray(tokens) &&
+                typeof collapsedList[k].end === "number" &&
+                typeof collapsedList[k + 1].start === "number" &&
+                tokens.some(
+                    (t) =>
+                        t.id > collapsedList[k].end &&
+                        t.id < collapsedList[k + 1].start &&
+                        /^[.!?;:]$/.test(t.text)
+                )
+            ) {
+                localClauseStart = k + 1;
+                break;
+            }
+        }
+        const hasSubjBeforePrevV = collapsedList.slice(localClauseStart, prevV).some(
             (ch) =>
                 ch.role === "S" &&
                 ch.displayRoleLabel !== "S (真主語)" &&
