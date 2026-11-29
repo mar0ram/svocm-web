@@ -23,14 +23,15 @@ export function isAppositiveChunk(chunk) {
     if (chunk.role === "同格") return true;
     return Boolean(
         chunk.clause_type &&
-        /同格・敷衍|敷衍・独立節|文同格/.test(chunk.clause_type)
+        /同格節|同格句|同格・敷衍|敷衍・独立節|文同格/.test(chunk.clause_type)
     );
 }
 
-// 2つのチャンク間の区切り記号を「＝」にすべきか判定するヘルパー（並列する同格要素同士は「/」を維持）
+// 2つのチャンク間の区切り記号を「＝」にすべきか判定するヘルパー（並列する同格要素同士および分離された同格は「/」を維持）
 export function shouldUseEqualSep(prevChunk, currChunk) {
     if (!prevChunk || !currChunk) return false;
     if (!isAppositiveChunk(currChunk)) return false;
+    if (currChunk.appos_target) return false;
     if (isAppositiveChunk(prevChunk) || prevChunk.role === "Conj") return false;
     return true;
 }
@@ -685,14 +686,31 @@ export function getChunkGrayLevel(chunk) {
 
 // チャンクの表示用ロール文字列を取得するヘルパー
 export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
+    if (includeClauseType && chunk.appos_target) {
+        const baseType = chunk.clause_type || chunk.role;
+        return `${baseType} (＝ ${chunk.appos_target})`;
+    }
     if (chunk.displayRoleLabel) {
+        if (
+            includeClauseType &&
+            chunk.appos_link &&
+            !String(chunk.displayRoleLabel).includes("＝")
+        ) {
+            return `${chunk.displayRoleLabel} (＝ ${chunk.appos_link})`;
+        }
         return chunk.displayRoleLabel;
     }
     if (includeClauseType && chunk.clause_type) {
-        if (String(chunk.clause_type).startsWith(String(chunk.role))) {
-            return `${chunk.clause_type}`;
+        const baseLabel = String(chunk.clause_type).startsWith(String(chunk.role))
+            ? `${chunk.clause_type}`
+            : `${chunk.role} (${chunk.clause_type})`;
+        if (chunk.appos_link) {
+            return `${baseLabel} (＝ ${chunk.appos_link})`;
         }
-        return `${chunk.role} (${chunk.clause_type})`;
+        return baseLabel;
+    }
+    if (includeClauseType && chunk.appos_link) {
+        return `${chunk.role} (＝ ${chunk.appos_link})`;
     }
     return `${chunk.role}`;
 }
@@ -888,7 +906,12 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                 } else if (allAreClauses) {
                     coordClauseType = "並列節";
                 }
-                result.push({
+                const firstApposTarget = chunkList[firstRoleIdx].appos_target || null;
+                const sharedApposTarget =
+                    firstApposTarget && roleItems.every((c) => c.appos_target === firstApposTarget)
+                        ? firstApposTarget
+                        : null;
+                const collapsedChunk = {
                     text: joinChunkSpanText(seq, tokens),
                     role: role,
                     displayRoleLabel: chunkList[firstRoleIdx].displayRoleLabel || null,
@@ -896,7 +919,11 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                     start: seq[0].start,
                     end: seq[seq.length - 1].end,
                     sub_chunks: seq
-                });
+                };
+                if (sharedApposTarget) {
+                    collapsedChunk.appos_target = sharedApposTarget;
+                }
+                result.push(collapsedChunk);
                 i = j;
                 continue;
             }

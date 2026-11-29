@@ -109,8 +109,11 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     return coordBorderStrokes[idx % coordBorderStrokes.length];
   }
 
-  function getRoleVisualStyle(role, grayLevel = 0, inModClause = false) {
+  function getRoleVisualStyle(role, grayLevel = 0, inModClause = false, isAppos = false) {
     const clamped = clampGrayLevel(grayLevel);
+    if (isAppos || role === "同格") {
+      return roleStyle["同格"];
+    }
     if (
       inModClause ||
       role === "M" ||
@@ -137,6 +140,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
   function registerChunkHierarchy(ch, inModClause = false, isAntecedent = false, currentGrayLevel = 0, isTopLevel = false) {
     const isMod = ch.role === "M" || ch.role === "関係詞" || ch.role === "間接疑問";
+    const isAppos = isAppositiveChunk(ch);
     const isCoordContainer = isCoordContainerRole(ch.role);
     const nextInMod = inModClause || isMod;
 
@@ -176,17 +180,23 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         isCoordContainer ||
         Boolean(ch.clause_type) ||
         Boolean(ch.displayRoleLabel) ||
+        Boolean(ch.appos_link) ||
+        Boolean(ch.appos_target) ||
         maxChildDepth === 0;
       let myDepth = maxChildDepth;
       if (shouldDrawBracket) {
         myDepth = maxChildDepth + 1;
-        const bLabel = ch.displayRoleLabel
-          ? ch.displayRoleLabel
-          : (isCoordContainer
-            ? (ch.clause_type || ch.role)
-            : (ch.clause_type ? `${ch.role} (${ch.clause_type})` : `${ch.role} (節)`));
+        const bLabel =
+          ch.appos_target || ch.appos_link
+            ? getChunkDisplayRoleText(ch, true)
+            : (ch.displayRoleLabel
+              ? ch.displayRoleLabel
+              : (isCoordContainer
+                ? (ch.clause_type || ch.role)
+                : (ch.clause_type ? `${ch.role} (${ch.clause_type})` : `${ch.role} (節)`)));
         clauseBrackets.push({
           role: ch.role,
+          isAppos,
           grayLevel: myGrayLevel,
           inModClause: nextInMod || isCoordContainer,
           coordGroup: ch.coord_group || null,
@@ -199,7 +209,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       return {
         isContainer: true,
         role: ch.role,
+        isAppos,
         displayRoleLabel: ch.displayRoleLabel || null,
+        apposLink: ch.appos_link || null,
+        apposTarget: ch.appos_target || null,
         grayLevel: myGrayLevel,
         inModClause: nextInMod || isCoordContainer,
         coordGroup: ch.coord_group || null,
@@ -219,6 +232,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
       groups.push({
         role: ch.role,
+        isAppos,
         displayRole: dispRole,
         clauseType: ch.clause_type || null,
         grayLevel: leafGrayLevel,
@@ -229,6 +243,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       return {
         isContainer: false,
         role: ch.role,
+        isAppos,
         displayRoleLabel: dispRole,
         grayLevel: leafGrayLevel,
         inModClause: nextInMod,
@@ -399,6 +414,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     node.inModClause = grp.inModClause;
     node.grayLevel = grp.grayLevel;
     node.coordGroup = grp.coordGroup || null;
+    node.isAppos = Boolean(grp.isAppos);
     return node;
   });
 
@@ -1186,11 +1202,23 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     } else {
       combined = buildClauseTreeFromNodes(childNodes, false, item.inModClause, item.grayLevel);
     }
-    const nodeLabel = item.displayRoleLabel
-      ? item.displayRoleLabel
-      : (isCoordContainerRole(item.role)
-        ? (item.clauseType || item.role)
-        : (item.clauseType ? `${item.role} (${item.clauseType})` : item.role));
+    const nodeLabel =
+      item.apposTarget || item.apposLink
+        ? getChunkDisplayRoleText(
+          {
+            role: item.role,
+            displayRoleLabel: item.displayRoleLabel,
+            clause_type: item.clauseType,
+            appos_link: item.apposLink,
+            appos_target: item.apposTarget
+          },
+          true
+        )
+        : (item.displayRoleLabel
+          ? item.displayRoleLabel
+          : (isCoordContainerRole(item.role)
+            ? (item.clauseType || item.role)
+            : (item.clauseType ? `${item.role} (${item.clauseType})` : item.role)));
     const allChildTokens = [];
     childNodes.forEach((cn) => {
       if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
@@ -1205,6 +1233,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     combined.inModClause = item.inModClause;
     combined.grayLevel = item.grayLevel;
     combined.coordGroup = item.coordGroup || null;
+    combined.isAppos = Boolean(item.isAppos);
     return combined;
   }
 
@@ -1262,6 +1291,8 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     let st;
     if (isSentence) {
       st = { fill: "#0f172a", stroke: "#0f172a", text: "#ffffff" };
+    } else if (node.isAppos) {
+      st = roleStyle["同格"];
     } else if (
       node.inModClause ||
       node.role === "M" ||
@@ -1270,7 +1301,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       node.role === "前置詞" ||
       isCoordContainerRole(node.role)
     ) {
-      st = getRoleVisualStyle(node.role, node.grayLevel || 0, true);
+      st = getRoleVisualStyle(node.role, node.grayLevel || 0, true, false);
     } else {
       st = roleStyle[node.role] || { fill: "#ffffff", stroke: "#64748b", text: "#334155" };
     }
@@ -1289,7 +1320,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
   // (C) チャンクの囲み枠と下部ラベルを描画（背景は階層グレー/SVOC維持、並列グループは枠線色のみ統一）
   groups.forEach((grp) => {
-    const st = getRoleVisualStyle(grp.role, grp.grayLevel || 0, grp.inModClause);
+    const st = getRoleVisualStyle(grp.role, grp.grayLevel || 0, grp.inModClause, Boolean(grp.isAppos));
     const coordStroke = getCoordBorderStroke(grp.coordGroup);
     const strokeColor = coordStroke || st.stroke;
     const strokeWidth = coordStroke ? "2.5" : "2";
@@ -1315,7 +1346,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     if (br.subGroupIndices.length === 0) return;
     const firstGrp = groups[br.subGroupIndices[0]];
     const lastGrp = groups[br.subGroupIndices[br.subGroupIndices.length - 1]];
-    const st = getRoleVisualStyle(br.role, br.grayLevel || 0, br.inModClause);
+    const st = getRoleVisualStyle(br.role, br.grayLevel || 0, br.inModClause, Boolean(br.isAppos));
     const coordStroke = getCoordBorderStroke(br.coordGroup);
     const strokeColor = coordStroke || st.stroke;
     const strokeWidth = coordStroke ? "3" : "2.5";
