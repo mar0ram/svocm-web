@@ -142,13 +142,13 @@ const SPELLING_API_CACHE = new Map();
 
 // ② 英語スペルミス検査（ローカル辞書＋綴り字ルール＋Datamuse辞書API照会）
 export async function checkEnglishSpelling(text) {
-    const rawWords = text.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g) || [];
+    const rawWords = text.match(/[A-Za-z0-9]+(?:'[A-Za-z]+)?/g) || [];
     const findings = [];
     const seenLower = new Set();
     const candidatesForApi = [];
 
     for (const raw of rawWords) {
-        if (raw.includes("'")) continue;
+        if (raw.includes("'") || /\d/.test(raw)) continue;
         const lower = raw.toLowerCase();
         if (seenLower.has(lower)) continue;
         seenLower.add(lower);

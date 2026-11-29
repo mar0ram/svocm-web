@@ -7,6 +7,7 @@ import {
     getCoordBorderClass,
     getSafeRoleClassName,
     hasAdnominalModifierSubChunk,
+    hasCoordGroup,
     hasRelativeModifierSubChunk,
     isAdnominalHeadSubChunk,
     isCoordContainerRole,
@@ -41,7 +42,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
         const safeRole = getSafeRoleClassName(item.role);
         const hasSubs = Array.isArray(item.sub_chunks) && item.sub_chunks.length > 0;
         const hasCoordLv =
-            typeof item.coord_group === "number" &&
+            hasCoordGroup(item.coord_group) &&
             coordGrayMap[item.coord_group] !== undefined;
         const itemGrayLevel = hasCoordLv
             ? coordGrayMap[item.coord_group]
@@ -82,11 +83,23 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         const antLabel = isRelMod
                             ? `${item.role} (先行詞)`
                             : (sub.displayRoleLabel || item.displayRoleLabel || sub.role);
-                        targetContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColor, sub.coord_group));
+                        if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
+                            const subBorderCls = getCoordBorderClass(sub.coord_group);
+                            const antWrap = document.createElement("div");
+                            antWrap.className = `mod-clause-group ${antColor}${subBorderCls ? " " + subBorderCls : ""}`;
+                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv);
+                            const antRoleBadge = document.createElement("span");
+                            antRoleBadge.className = "chunk-role";
+                            antRoleBadge.textContent = antLabel;
+                            antWrap.appendChild(antRoleBadge);
+                            targetContainer.appendChild(antWrap);
+                        } else {
+                            targetContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColor, sub.coord_group));
+                        }
                         hasAppendedSub = true;
                     } else if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
                         const subLv =
-                            typeof sub.coord_group === "number" &&
+                            hasCoordGroup(sub.coord_group) &&
                                 innerCoordMap[sub.coord_group] !== undefined
                                 ? innerCoordMap[sub.coord_group]
                                 : getChunkGrayLevel(sub);
@@ -98,7 +111,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         hasAppendedSub = true;
                     } else {
                         const subLv =
-                            typeof sub.coord_group === "number" &&
+                            hasCoordGroup(sub.coord_group) &&
                                 innerCoordMap[sub.coord_group] !== undefined
                                 ? innerCoordMap[sub.coord_group]
                                 : headLv;
@@ -112,21 +125,28 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     container.appendChild(targetContainer);
                 }
             } else {
-                // 内側の入れ子節（【that S2 V2】や前置詞句など）は、同じ並列グループなら同じグレー背景・同じ枠線色で統一
+                // 内側の入れ子節：主節骨格のSVOCブロックは外枠・バッジを骨格カラーにし、内部要素はグレー維持
                 const subLv = clampGrayLevel(itemGrayLevel);
                 const isApposGroup = item.role === "同格";
+                const isMainSkeletonGroup =
+                    !forceGrayScale &&
+                    ["S", "V", "O", "C", "強調部分", "同格"].includes(safeRole);
                 const allApposItems =
                     isApposGroup &&
                     item.sub_chunks.every((sc) => sc.role === "同格" || sc.role === "Conj");
+                const useRoleColorBox = isApposGroup || isMainSkeletonGroup;
                 const groupWrap = document.createElement("div");
-                groupWrap.className = isApposGroup
-                    ? `mod-clause-group role-同格${itemBorderSuffix}`
+                groupWrap.className = useRoleColorBox
+                    ? `mod-clause-group role-${safeRole}${itemBorderSuffix}`
                     : `mod-clause-group m-shade-${subLv}${itemBorderSuffix}`;
                 appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv);
-                if (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) {
+                const showGroupRoleBadge =
+                    (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) ||
+                    (isMainSkeletonGroup && !isApposGroup);
+                if (showGroupRoleBadge) {
                     const groupRoleBadge = document.createElement("span");
                     groupRoleBadge.className = "chunk-role";
-                    groupRoleBadge.textContent = item.displayRoleLabel;
+                    groupRoleBadge.textContent = getChunkDisplayRoleText(item, true);
                     groupWrap.appendChild(groupRoleBadge);
                 }
                 container.appendChild(groupWrap);
@@ -157,7 +177,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
     const rawGrayLevel = getChunkGrayLevel(chunk);
     const mappedGrayLevel =
         coordGrayMap &&
-            typeof chunk.coord_group === "number" &&
+            hasCoordGroup(chunk.coord_group) &&
             coordGrayMap[chunk.coord_group] !== undefined
             ? coordGrayMap[chunk.coord_group]
             : (hasSubs ? rawGrayLevel : 2);
@@ -210,12 +230,24 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                     const antLabel = isRelMod
                         ? "先行詞"
                         : (sub.displayRoleLabel || chunk.displayRoleLabel || sub.role);
-                    subContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColorClass, sub.coord_group));
+                    if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
+                        const subBorderCls = getCoordBorderClass(sub.coord_group);
+                        const antWrap = document.createElement("div");
+                        antWrap.className = `mod-clause-group ${antColorClass}${subBorderCls ? " " + subBorderCls : ""}`;
+                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel);
+                        const antRoleBadge = document.createElement("span");
+                        antRoleBadge.className = "chunk-role";
+                        antRoleBadge.textContent = antLabel;
+                        antWrap.appendChild(antRoleBadge);
+                        subContainer.appendChild(antWrap);
+                    } else {
+                        subContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColorClass, sub.coord_group));
+                    }
                     hasAppendedAny = true;
                 } else if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
                     // 関係詞節・接触節・分詞修飾・前置詞句のまとまり枠（内部要素もすべて subLv で統一）
                     const subLv =
-                        typeof sub.coord_group === "number" &&
+                        hasCoordGroup(sub.coord_group) &&
                             innerCoordMap[sub.coord_group] !== undefined
                             ? innerCoordMap[sub.coord_group]
                             : getChunkGrayLevel(sub);
@@ -227,7 +259,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                     hasAppendedAny = true;
                 } else {
                     const subLv =
-                        typeof sub.coord_group === "number" &&
+                        hasCoordGroup(sub.coord_group) &&
                             innerCoordMap[sub.coord_group] !== undefined
                             ? innerCoordMap[sub.coord_group]
                             : chunkGrayLevel;

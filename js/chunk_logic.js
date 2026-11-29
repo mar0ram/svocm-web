@@ -43,10 +43,33 @@ export function getSafeRoleClassName(role) {
     return str.replace(/[+\s/]+/g, "");
 }
 
+// 有効な等位接続グループ (数値または非空文字列の coord_group) を持つか判定するヘルパー
+export function hasCoordGroup(coordGroup) {
+    if (typeof coordGroup === "number") return coordGroup > 0;
+    if (typeof coordGroup === "string") return coordGroup.trim().length > 0;
+    return false;
+}
+
+// coord_group から 0〜4 の決定的な枠線カラーインデックスを返すヘルパー
+export function getCoordGroupColorIndex(coordGroup) {
+    if (typeof coordGroup === "number" && coordGroup > 0) {
+        return (coordGroup - 1) % 5;
+    }
+    if (typeof coordGroup === "string" && coordGroup.trim().length > 0) {
+        let hash = 0;
+        for (let i = 0; i < coordGroup.length; i++) {
+            hash = (hash * 31 + coordGroup.charCodeAt(i)) >>> 0;
+        }
+        return hash % 5;
+    }
+    return -1;
+}
+
 // 等位接続グループ (coord_group) 用の落ち着いた枠線カラークラスを返すヘルパー
 export function getCoordBorderClass(coordGroup) {
-    if (typeof coordGroup !== "number" || coordGroup <= 0) return "";
-    return `coord-border coord-border-${((coordGroup - 1) % 5) + 1}`;
+    const idx = getCoordGroupColorIndex(coordGroup);
+    if (idx < 0) return "";
+    return `coord-border coord-border-${idx + 1}`;
 }
 
 // 同じ coord_group に属する並列要素同士のグレーレベルをグループ内の最大値に揃えるマップを計算するヘルパー
@@ -54,7 +77,7 @@ export function computeCoordGroupGrayMap(chunkList, fallbackLevel = 0) {
     const map = {};
     if (!Array.isArray(chunkList)) return map;
     chunkList.forEach((ch) => {
-        if (typeof ch.coord_group === "number" && ch.coord_group > 0) {
+        if (hasCoordGroup(ch.coord_group)) {
             const hasSubs = Array.isArray(ch.sub_chunks) && ch.sub_chunks.length > 0;
             const lv = hasSubs ? getChunkGrayLevel(ch) : clampGrayLevel(fallbackLevel);
             if (map[ch.coord_group] === undefined || lv > map[ch.coord_group]) {
@@ -93,16 +116,19 @@ export function hasAdnominalModifierSubChunk(chunk) {
     if (chunk.clause_type && /節|構文|不定詞|動名詞|動詞|前置詞|並列/.test(chunk.clause_type)) {
         return false;
     }
+    const isPostnominalToInf = (s) =>
+        isToInfinitiveRole(s.role) && Boolean(s.clause_type && /後置修飾/.test(s.clause_type));
     const hasPredicateOrPrep = chunk.sub_chunks.some(
         (s) =>
             ["V", "動名詞", "分詞", "前置詞", "並列述部", "並列節"].includes(s.role) ||
-            isToInfinitiveRole(s.role)
+            (isToInfinitiveRole(s.role) && !isPostnominalToInf(s))
     );
     if (hasPredicateOrPrep) return false;
 
     const isPlainCoordMList =
         chunk.role === "M" && chunk.sub_chunks.some((s) => s.role === "Conj");
     const firstModIdx = chunk.sub_chunks.findIndex((s, idx) => {
+        if (isPostnominalToInf(s)) return true;
         if (s.role !== "M") return false;
         if (
             s.clause_type &&
@@ -416,6 +442,7 @@ function isRelativeChunkText(
     const pType = String(parentClauseType || "");
     const isCleftClause = /強調構文/.test(pType);
     if (isCleftClause && /^that$/i.test(clean)) return false;
+    if (/同格節/.test(pType) && /^that$/i.test(clean)) return false;
     if (/関係形容詞/.test(pType) && REL_ADJ_PHRASE_REGEX.test(clean)) {
         return true;
     }
@@ -468,7 +495,7 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
             );
         const isCoordinatedItS =
             sChunks.length >= 2 &&
-            typeof sChunks[0].coord_group === "number" &&
+            hasCoordGroup(sChunks[0].coord_group) &&
             sChunks[0].coord_group === sChunks[1].coord_group;
         if (
             sChunks.length >= 2 &&
@@ -507,7 +534,7 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
             );
         const isCoordinatedItO =
             oChunks.length >= 2 &&
-            typeof oChunks[0].coord_group === "number" &&
+            hasCoordGroup(oChunks[0].coord_group) &&
             oChunks[0].coord_group === oChunks[1].coord_group;
         if (
             oChunks.length >= 2 &&

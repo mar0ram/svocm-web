@@ -6,8 +6,10 @@ import {
   escapeHtml,
   getChunkDisplayRoleText,
   getChunkGrayLevel,
+  getCoordGroupColorIndex,
   getSpecialRoleKey,
   hasAdnominalModifierSubChunk,
+  hasCoordGroup,
   hasRelativeModifierSubChunk,
   isAdnominalHeadSubChunk,
   isAppositiveChunk,
@@ -102,8 +104,9 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   ];
 
   function getCoordBorderStroke(coordGroup) {
-    if (typeof coordGroup !== "number" || coordGroup <= 0) return null;
-    return coordBorderStrokes[(coordGroup - 1) % coordBorderStrokes.length];
+    const idx = getCoordGroupColorIndex(coordGroup);
+    if (idx < 0) return null;
+    return coordBorderStrokes[idx % coordBorderStrokes.length];
   }
 
   function getRoleVisualStyle(role, grayLevel = 0, inModClause = false) {
@@ -150,7 +153,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         const subIsAnt = isRelMod && subIsHeadNominal;
         const hasGrandChildren = Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0;
         const hasSubCoordLv =
-          typeof sub.coord_group === "number" &&
+          hasCoordGroup(sub.coord_group) &&
           childCoordGrayMap[sub.coord_group] !== undefined;
         const childGrayLevel = hasSubCoordLv
           ? childCoordGrayMap[sub.coord_group]
@@ -243,7 +246,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     hierarchyRoots = chunks.map((ch) => {
       const hasSubs = Array.isArray(ch.sub_chunks) && ch.sub_chunks.length > 0;
       const topLv =
-        typeof ch.coord_group === "number" &&
+        hasCoordGroup(ch.coord_group) &&
         topTreeCoordGrayMap[ch.coord_group] !== undefined
           ? topTreeCoordGrayMap[ch.coord_group]
           : (hasSubs ? getChunkGrayLevel(ch) : 2);
@@ -1173,7 +1176,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       !childNodes.some(
         (n) =>
           ["V", "動名詞", "分詞", "並列述部", "並列節"].includes(n.chunkRole) ||
-          isToInfinitiveRole(n.chunkRole)
+          (isToInfinitiveRole(n.chunkRole) && !(n.clauseType && /後置修飾/.test(n.clauseType)))
       )
     ) {
       combined = childNodes[0];
