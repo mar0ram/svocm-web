@@ -45,6 +45,8 @@
       <div class="action-bar">
         <span id="Wakeup-hint" class="hint-text">※スリープ復帰時は初回のみ最大50秒ほどかかります</span>
         <div class="action-buttons">
+          <button id="ocr-open-btn" class="secondary-btn" type="button">画像から読込</button>
+          <input type="file" id="ocr-file-input" accept="image/*" class="hidden">
           <button id="clear-btn" class="secondary-btn" type="button">クリア</button>
           <button id="analyze-btn" class="primary-btn" type="button">分析する</button>
         </div>
@@ -166,6 +168,68 @@
       <div class="confirm-modal-actions">
         <button id="history-confirm-cancel-btn" class="secondary-btn" type="button">キャンセル</button>
         <button id="history-confirm-ok-btn" class="danger-btn" type="button">削除する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 画像OCR（トリミング・文選択）ポップアップ -->
+  <div id="ocr-modal" class="modal-overlay ocr-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ocr-modal-title">
+    <div class="modal-card ocr-modal-card">
+      <div class="ocr-modal-header">
+        <h2 id="ocr-modal-title">画像から英文を読み込む</h2>
+        <button id="ocr-close-btn" class="history-close-btn" type="button" aria-label="閉じる">✕</button>
+      </div>
+
+      <div class="ocr-modal-body">
+        <div id="ocr-error" class="error-box ocr-error-box hidden"></div>
+
+        <!-- ステップ1: 画像トリミング -->
+        <div id="ocr-crop-step" class="ocr-step">
+          <p class="ocr-guide-text">読み取りたい英文の範囲をドラッグして囲むか、四隅のハンドルで調整してください。</p>
+          <div class="ocr-toolbar">
+            <div class="ocr-toolbar-group">
+              <button id="ocr-rotate-left-btn" class="text-btn" type="button">↺ 左に90°</button>
+              <button id="ocr-rotate-right-btn" class="text-btn" type="button">↻ 右に90°</button>
+              <button id="ocr-select-all-btn" class="text-btn" type="button">全体を選択</button>
+            </div>
+            <button id="ocr-reselect-btn" class="text-btn" type="button">別の画像を選ぶ</button>
+          </div>
+
+          <div class="ocr-canvas-wrap">
+            <canvas id="ocr-canvas" class="ocr-canvas"></canvas>
+          </div>
+
+          <div class="ocr-footer-actions">
+            <button id="ocr-cancel-btn" class="secondary-btn" type="button">キャンセル</button>
+            <button id="ocr-extract-btn" class="primary-btn" type="button">選択範囲を読み取る</button>
+          </div>
+        </div>
+
+        <!-- ローディング表示 -->
+        <div id="ocr-loading" class="ocr-loading hidden" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <p>画像から英文を読み取っています...（数秒〜十数秒ほどかかります）</p>
+        </div>
+
+        <!-- ステップ2: 抽出文の選択 -->
+        <div id="ocr-select-step" class="ocr-step hidden">
+          <div class="ocr-select-bar">
+            <div class="ocr-select-bar-left">
+              <span id="ocr-sentence-count" class="history-count-badge">0文を検出</span>
+              <button id="ocr-check-all-btn" class="text-btn" type="button">すべて選択</button>
+              <button id="ocr-uncheck-all-btn" class="text-btn" type="button">選択解除</button>
+            </div>
+            <button id="ocr-back-to-crop-btn" class="text-btn" type="button">範囲を選び直す</button>
+          </div>
+
+          <p id="ocr-empty-msg" class="ocr-empty-msg hidden">英文を検出できませんでした。「範囲を選び直す」からトリミング範囲を調整して再度お試しください。</p>
+          <ul id="ocr-sentence-list" class="ocr-sentence-list"></ul>
+
+          <div class="ocr-footer-actions">
+            <button id="ocr-apply-btn" class="secondary-btn" type="button" disabled>入力欄にセット</button>
+            <button id="ocr-analyze-btn" class="primary-btn" type="button" disabled>このまま分析する</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

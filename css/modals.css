@@ -304,3 +304,231 @@
     justify-content: flex-end;
     gap: 8px;
 }
+
+/* 画像OCR（トリミング・文選択）ポップアップ */
+.ocr-modal-card {
+    max-width: 720px;
+    max-height: 100%;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.ocr-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border-light);
+    background: var(--bg-surface);
+    flex-shrink: 0;
+}
+
+.ocr-modal-header h2 {
+    font-size: 1.12rem;
+    color: var(--text-primary);
+    margin-bottom: 0;
+}
+
+.ocr-modal-body {
+    padding: 16px 20px 20px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    flex: 1 1 auto;
+}
+
+.ocr-error-box {
+    margin-bottom: 12px;
+}
+
+.ocr-step {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.modal-card .ocr-guide-text {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 0;
+    line-height: 1.5;
+}
+
+.ocr-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ocr-toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ocr-canvas-wrap {
+    width: 100%;
+    min-height: 220px;
+    max-height: 55vh;
+    background: #0f172a;
+    border: 1px solid var(--border-base);
+    border-radius: var(--radius-md);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    padding: 8px;
+}
+
+.ocr-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: calc(55vh - 16px);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+}
+
+.ocr-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 40px 16px;
+    text-align: center;
+}
+
+.modal-card .ocr-loading p {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+    margin-bottom: 0;
+}
+
+.ocr-select-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.ocr-select-bar-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.modal-card .ocr-empty-msg {
+    text-align: center;
+    color: var(--text-subtle);
+    font-size: 0.9rem;
+    padding: 28px 12px;
+    margin-bottom: 0;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+}
+
+.ocr-sentence-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 46vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 2px;
+}
+
+.ocr-sentence-item {
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.ocr-sentence-item:hover {
+    border-color: var(--primary-border);
+}
+
+.ocr-sentence-item.is-selected {
+    background: var(--primary-soft);
+    border-color: var(--primary-border);
+}
+
+.ocr-sentence-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    width: 100%;
+}
+
+.modal-card input.ocr-sentence-checkbox {
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0 0;
+    padding: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: #2563eb;
+}
+
+.ocr-sentence-content {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ocr-sentence-index {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--text-subtle);
+}
+
+.ocr-sentence-text {
+    font-size: 0.94rem;
+    line-height: 1.5;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+
+.ocr-footer-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+.modal-card .ocr-footer-actions .primary-btn,
+.modal-card .ocr-footer-actions .secondary-btn {
+    width: auto;
+}
+
+@media (max-width: 560px) {
+    .ocr-modal-body {
+        padding: 12px 14px 16px;
+    }
+
+    .ocr-footer-actions {
+        justify-content: stretch;
+    }
+
+    .modal-card .ocr-footer-actions .primary-btn,
+    .modal-card .ocr-footer-actions .secondary-btn {
+        flex: 1 1 auto;
+    }
+}

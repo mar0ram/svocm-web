@@ -14,6 +14,7 @@ import {
 } from "./js/chunk_renderer.js";
 import { buildHierarchicalTreeSvg } from "./js/tree_renderer.js";
 import { addSearchHistory, initHistoryModal } from "./js/history.js";
+import { initOcrModal } from "./js/ocr_modal.js";
 
 // ★ここにRenderで発行されたURLを設定してください（末尾の / は不要）
 const API_BASE_URL = "https://svocm-api.onrender.com";
@@ -163,6 +164,40 @@ if (clearBtn) {
   });
 }
 
+// 入力欄のキー操作（Enterで分析、Shift+Enter / Alt(Option)+Enterで改行）
+if (inputText) {
+  inputText.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) {
+      return;
+    }
+
+    // Alt + Enter (Mac: Option + Return) でカーソル位置に改行を挿入
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      const start = inputText.selectionStart;
+      const end = inputText.selectionEnd;
+      inputText.setRangeText("\n", start, end, "end");
+      return;
+    }
+
+    // Shift + Enter (Mac: Shift + Return) はそのまま改行
+    if (e.shiftKey) {
+      return;
+    }
+
+    // Ctrl / Cmd 併用時はそのまま
+    if (e.ctrlKey || e.metaKey) {
+      return;
+    }
+
+    // Enter 単体で分析を実行
+    e.preventDefault();
+    if (!analyzeBtn.disabled) {
+      analyzeBtn.click();
+    }
+  });
+}
+
 // 検索履歴ポップアップの初期化（選択時は入力欄へセットして自動再分析）
 initHistoryModal({
   openBtn: historyBtn,
@@ -171,6 +206,32 @@ initHistoryModal({
     if (!analyzeBtn.disabled) {
       analyzeBtn.click();
     }
+  }
+});
+
+// 画像OCR（トリミング・文選択）ポップアップの初期化
+initOcrModal({
+  apiBaseUrl: API_BASE_URL,
+  getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
+  onAuthError: () => {
+    sessionStorage.removeItem("svocm_api_token");
+    authModal.classList.remove("hidden");
+  },
+  onApplyText: (selectedText) => {
+    inputText.value = selectedText;
+    errorBox.classList.add("hidden");
+    if (warningBox) warningBox.classList.add("hidden");
+    inputText.focus();
+  },
+  onAnalyzeText: (selectedText) => {
+    inputText.value = selectedText;
+    if (!analyzeBtn.disabled) {
+      analyzeBtn.click();
+    }
+  },
+  onServerOnline: () => {
+    serverStatus.className = "status-badge online";
+    statusText.textContent = "サーバー準備完了";
   }
 });
 
