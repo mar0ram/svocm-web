@@ -51,6 +51,19 @@ const loadingBox = document.getElementById("loading");
 const enResult = document.getElementById("en-result");
 const interpretationTabs = document.getElementById("en-interpretation-tabs");
 
+const translationModeBadge = document.getElementById("en-translation-mode-badge");
+const translateBtn = document.getElementById("en-translate-btn");
+const translationError = document.getElementById("en-translation-error");
+const translationLoading = document.getElementById("en-translation-loading");
+const translationBody = document.getElementById("en-translation-body");
+const translationChunksEl = document.getElementById("en-translation-chunks");
+const translationLiteralEl = document.getElementById("en-translation-literal");
+const translationNaturalEl = document.getElementById("en-translation-natural");
+
+let currentTranslationContext = null;
+let translationAbortController = null;
+const translationCache = new Map();
+
 // 1. ページ読み込み時の初期化とスリープ対策
 window.addEventListener("DOMContentLoaded", () => {
   // ページを開いた瞬間にRenderサーバーを裏で起こす
@@ -160,6 +173,7 @@ if (clearBtn) {
     errorBox.classList.add("hidden");
     if (warningBox) warningBox.classList.add("hidden");
     enResult.classList.add("hidden");
+    resetTranslationView();
     inputText.focus();
   });
 }
@@ -271,6 +285,261 @@ if (zoomFitBtn) {
   zoomFitBtn.addEventListener("click", () => fitTreeToContainer());
 }
 
+// 3.5. 構造ベース日本語訳（①チャンク別訳・②構造直訳・③自然な意訳）の処理
+function abortActiveTranslation() {
+  if (translationAbortController) {
+    translationAbortController.abort();
+    translationAbortController = null;
+  }
+}
+
+function sanitizeChunksForTranslation(chunks, depth = 0) {
+  if (!Array.isArray(chunks) || depth > 3) {
+    return [];
+  }
+  const result = [];
+  for (const item of chunks) {
+    if (!item || typeof item !== "object" || item.is_equal_sep) {
+      continue;
+    }
+    const text = typeof item.text === "string" ? item.text.trim() : "";
+    if (!text) continue;
+
+    const entry = {
+      text,
+      role: typeof item.role === "string" ? item.role : "",
+      display_role: typeof item.display_role === "string" ? item.display_role : ""
+    };
+    const nested = sanitizeChunksForTranslation(item.sub_chunks, depth + 1);
+    if (nested.length > 0) {
+      entry.sub_chunks = nested;
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+function getTranslationRoleClass(role) {
+  const r = String(role || "").trim();
+  if (!r) return "role-M";
+  if (r === "VC") return "role-VC";
+  if (/^S(?:\(|'|$)/.test(r)) return "role-S";
+  if (/^V(?:\(|'|$)/.test(r)) return "role-V";
+  if (/^O(?:\(|'|$)/.test(r)) return "role-O";
+  if (/^C(?:\(|'|$)/.test(r)) return "role-C";
+  if (r.startsWith("強調部分")) return "role-強調部分";
+  if (r.startsWith("同格")) return "role-同格";
+  if (r === "Conj") return "role-Conj";
+  return "role-M";
+}
+
+function showTranslationError(msg) {
+  if (!translationError) return;
+  translationError.textContent = msg;
+  translationError.classList.remove("hidden");
+}
+
+function clearTranslationError() {
+  if (!translationError) return;
+  translationError.textContent = "";
+  translationError.classList.add("hidden");
+}
+
+function resetTranslationView() {
+  abortActiveTranslation();
+  currentTranslationContext = null;
+  clearTranslationError();
+  if (translationLoading) translationLoading.classList.add("hidden");
+  if (translationBody) translationBody.classList.add("hidden");
+  if (translationChunksEl) translationChunksEl.innerHTML = "";
+  if (translationLiteralEl) translationLiteralEl.textContent = "";
+  if (translationNaturalEl) translationNaturalEl.textContent = "";
+  if (translationModeBadge) {
+    translationModeBadge.textContent = "";
+    translationModeBadge.classList.add("hidden");
+  }
+  if (translateBtn) {
+    translateBtn.disabled = false;
+    translateBtn.textContent = "日本語訳を表示";
+  }
+}
+
+function renderTranslationResult(data) {
+  if (!translationBody || !translationChunksEl || !translationLiteralEl || !translationNaturalEl) {
+    return;
+  }
+
+  translationChunksEl.innerHTML = "";
+  const chunkItems = Array.isArray(data.chunk_translations) ? data.chunk_translations : [];
+
+  chunkItems.forEach((item, idx) => {
+    if (idx > 0) {
+      const slash = document.createElement("span");
+      slash.className = "translation-chunk-slash";
+      slash.setAttribute("aria-hidden", "true");
+      slash.textContent = "/";
+      translationChunksEl.appendChild(slash);
+    }
+
+    const box = document.createElement("div");
+    box.className = `translation-chunk-item ${getTranslationRoleClass(item.role)}`;
+
+    const head = document.createElement("div");
+    head.className = "translation-chunk-head";
+
+    const roleSpan = document.createElement("span");
+    roleSpan.className = "translation-chunk-role";
+    roleSpan.textContent = item.role || "M";
+
+    const enSpan = document.createElement("span");
+    enSpan.className = "translation-chunk-en";
+    enSpan.textContent = item.english || "";
+
+    head.appendChild(roleSpan);
+    head.appendChild(enSpan);
+
+    const jaDiv = document.createElement("div");
+    jaDiv.className = "translation-chunk-ja";
+    jaDiv.textContent = item.japanese || "";
+
+    box.appendChild(head);
+    box.appendChild(jaDiv);
+    translationChunksEl.appendChild(box);
+  });
+
+  translationLiteralEl.textContent = data.literal_translation || "";
+  translationNaturalEl.textContent = data.natural_translation || "";
+  translationBody.classList.remove("hidden");
+
+  if (translateBtn) {
+    translateBtn.disabled = false;
+    translateBtn.textContent = "再翻訳";
+  }
+}
+
+function prepareTranslationForInterpretation(viewData, fullText, displayChunks, interpretationLabel = "") {
+  abortActiveTranslation();
+  clearTranslationError();
+  if (translationLoading) translationLoading.classList.add("hidden");
+
+  const interpKey = viewData.key || interpretationLabel || "default";
+  const pattern = viewData.pattern || "";
+  const cacheKey = `${fullText}::${interpKey}::${pattern}`;
+
+  currentTranslationContext = {
+    cacheKey,
+    text: fullText,
+    pattern,
+    chunks: sanitizeChunksForTranslation(displayChunks),
+    interpretationLabel
+  };
+
+  if (translationModeBadge) {
+    if (interpretationLabel) {
+      translationModeBadge.textContent = interpretationLabel;
+      translationModeBadge.classList.remove("hidden");
+    } else {
+      translationModeBadge.textContent = "";
+      translationModeBadge.classList.add("hidden");
+    }
+  }
+
+  const cached = translationCache.get(cacheKey);
+  if (cached) {
+    renderTranslationResult(cached);
+    return;
+  }
+
+  if (translationBody) translationBody.classList.add("hidden");
+  if (translationChunksEl) translationChunksEl.innerHTML = "";
+  if (translationLiteralEl) translationLiteralEl.textContent = "";
+  if (translationNaturalEl) translationNaturalEl.textContent = "";
+  if (translateBtn) {
+    translateBtn.disabled = false;
+    translateBtn.textContent = "日本語訳を表示";
+  }
+}
+
+if (translateBtn) {
+  translateBtn.addEventListener("click", async () => {
+    const ctx = currentTranslationContext;
+    if (!ctx) return;
+
+    const token = sessionStorage.getItem("svocm_api_token");
+    if (!token) {
+      authModal.classList.remove("hidden");
+      return;
+    }
+
+    abortActiveTranslation();
+    const controller = new AbortController();
+    translationAbortController = controller;
+
+    clearTranslationError();
+    if (translationBody) translationBody.classList.add("hidden");
+    if (translationLoading) translationLoading.classList.remove("hidden");
+    translateBtn.disabled = true;
+    translateBtn.textContent = "翻訳中...";
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/translate/english`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          text: ctx.text,
+          pattern: ctx.pattern,
+          chunks: ctx.chunks,
+          interpretation_label: ctx.interpretationLabel
+        }),
+        signal: controller.signal
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        sessionStorage.removeItem("svocm_api_token");
+        authModal.classList.remove("hidden");
+        throw new Error("パスワードが正しくありません。再度入力してください。");
+      }
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          data.detail || `日本語訳の取得に失敗しました (Status: ${response.status})`
+        );
+      }
+
+      serverStatus.className = "status-badge online";
+      statusText.textContent = "サーバー準備完了";
+
+      translationCache.set(ctx.cacheKey, data);
+
+      if (currentTranslationContext && currentTranslationContext.cacheKey === ctx.cacheKey) {
+        renderTranslationResult(data);
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      if (currentTranslationContext && currentTranslationContext.cacheKey === ctx.cacheKey) {
+        showTranslationError(
+          err.message || "日本語訳の取得に失敗しました。通信状況を確認して再度お試しください。"
+        );
+        translateBtn.textContent = translationCache.has(ctx.cacheKey)
+          ? "再翻訳"
+          : "日本語訳を表示";
+      }
+    } finally {
+      if (translationAbortController === controller) {
+        translationAbortController = null;
+        if (translationLoading) translationLoading.classList.add("hidden");
+        translateBtn.disabled = false;
+      }
+    }
+  });
+}
+
 // 4. 分析リクエストの送信
 analyzeBtn.addEventListener("click", async () => {
   const rawText = inputText.value.trim();
@@ -298,6 +567,7 @@ analyzeBtn.addEventListener("click", async () => {
   }
 
   enResult.classList.add("hidden");
+  resetTranslationView();
   loadingBox.classList.remove("hidden");
   analyzeBtn.disabled = true;
 
@@ -346,7 +616,7 @@ analyzeBtn.addEventListener("click", async () => {
 });
 
 // 5. 英文分析結果の描画（単一解釈の描画と、両義ケースのタブ切り替え）
-function renderEnglishInterpretation(viewData, fullText) {
+function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "") {
   const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
   const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
 
@@ -358,6 +628,9 @@ function renderEnglishInterpretation(viewData, fullText) {
   // チャンクの描画（並列動詞句・並列句も入れ子構造に変換し、本文の核となるSVOC以外は階層ごとのグレーで表示）
   const displayChunks = buildDisplayChunksHierarchy(clonedChunks, clonedTokens, true);
   renderChunks(document.getElementById("en-chunks"), displayChunks);
+
+  // 日本語訳エリアを現在の解釈・チャンク構造へ連動（キャッシュ済みなら即表示）
+  prepareTranslationForInterpretation(viewData, fullText, displayChunks, interpretationLabel);
 
   // 文法網羅チェッカー（13項目）の描画
   renderGrammarCheckTable(
@@ -394,10 +667,11 @@ function renderEnglishResult(data) {
       btnGroup.className = "interpretation-btn-group";
 
       interpretations.forEach((item, idx) => {
+        const interpLabel = item.label || item.key || `解釈${idx + 1}`;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `interpretation-tab-btn${idx === 0 ? " active" : ""}`;
-        btn.textContent = item.label || item.key || `解釈${idx + 1}`;
+        btn.textContent = interpLabel;
         btn.setAttribute("aria-pressed", String(idx === 0));
         btn.addEventListener("click", () => {
           btnGroup.querySelectorAll(".interpretation-tab-btn").forEach((b, bIdx) => {
@@ -405,20 +679,21 @@ function renderEnglishResult(data) {
             b.classList.toggle("active", isActive);
             b.setAttribute("aria-pressed", String(isActive));
           });
-          renderEnglishInterpretation(item, data.text);
+          renderEnglishInterpretation(item, data.text, interpLabel);
         });
         btnGroup.appendChild(btn);
       });
 
       interpretationTabs.appendChild(btnGroup);
       interpretationTabs.classList.remove("hidden");
-      renderEnglishInterpretation(interpretations[0], data.text);
+      const firstLabel = interpretations[0].label || interpretations[0].key || "解釈1";
+      renderEnglishInterpretation(interpretations[0], data.text, firstLabel);
       return;
     }
     interpretationTabs.classList.add("hidden");
   }
 
-  renderEnglishInterpretation(data, data.text);
+  renderEnglishInterpretation(data, data.text, "");
 }
 
 function showError(msg) {

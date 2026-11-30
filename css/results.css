@@ -181,3 +181,178 @@ details[open]>.collapsible-summary::after {
     color: var(--text-faint);
     font-size: 0.85rem;
 }
+
+/* 日本語訳カード（3段表示：チャンク別訳・構造直訳・自然な意訳） */
+.translation-header-row {
+    border-bottom: none;
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+
+.translation-title-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.translation-mode-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--primary-hover);
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-border);
+    padding: 2px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.secondary-btn.translation-trigger-btn {
+    padding: 7px 14px;
+    font-size: 0.88rem;
+    white-space: nowrap;
+}
+
+.secondary-btn.translation-trigger-btn:disabled {
+    background: var(--bg-subtle);
+    color: var(--text-faint);
+    border-color: var(--border-light);
+    cursor: not-allowed;
+}
+
+.translation-error-box {
+    margin-top: 14px;
+    margin-bottom: 0;
+}
+
+.translation-loading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px 14px;
+    background: var(--primary-soft);
+    border: 1px solid #bfdbfe;
+    border-radius: var(--radius-md);
+}
+
+.translation-spinner {
+    width: 22px;
+    height: 22px;
+    border-width: 3px;
+    margin: 0;
+    flex-shrink: 0;
+}
+
+.translation-loading p {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #1e40af;
+    margin: 0;
+}
+
+.translation-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-light);
+}
+
+.translation-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+}
+
+.translation-block-label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.translation-chunks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.translation-chunk-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    border: 1.5px solid var(--border-base);
+    background: var(--bg-surface);
+    max-width: 100%;
+}
+
+.translation-chunk-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.translation-chunk-role {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 4px;
+    background-color: var(--role-badge, var(--text-subtle));
+    color: #ffffff;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.translation-chunk-en {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.4;
+    word-break: break-word;
+}
+
+.translation-chunk-ja {
+    font-size: 0.92rem;
+    color: var(--text-body);
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+.translation-chunk-slash {
+    align-self: center;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text-faint);
+    padding: 0 2px;
+    user-select: none;
+}
+
+.translation-text {
+    font-size: 0.98rem;
+    line-height: 1.75;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+
+@media (max-width: 560px) {
+    .translation-block {
+        padding: 10px 12px;
+    }
+
+    .translation-chunk-item {
+        width: 100%;
+    }
+
+    .translation-chunk-slash {
+        display: none;
+    }
+}
