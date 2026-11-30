@@ -112,8 +112,12 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         groupWrap.className = isApposSub
                             ? `mod-clause-group role-同格${subBorderCls ? " " + subBorderCls : ""}`
                             : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
-                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
-                        if (isApposSub) {
+                        if (hasAdnominalModifierSubChunk(sub)) {
+                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv);
+                        } else {
+                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
+                        }
+                        if (isApposSub || Boolean(sub.clause_type)) {
                             const subRoleBadge = document.createElement("span");
                             subRoleBadge.className = "chunk-role";
                             subRoleBadge.textContent = getChunkDisplayRoleText(sub, true);
@@ -150,7 +154,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     ["S", "O", "C", "強調部分", "同格"].includes(safeRole);
                 const isNotableModClauseGroup = Boolean(
                     item.clause_type &&
-                    /付加疑問|挿入|付帯状況|同格節|同格句|同格・敷衍|敷衍・独立節|文同格|関係詞節\[外置\]/.test(item.clause_type)
+                    /付加疑問|挿入|付帯状況|同格節|同格句|同格・敷衍|敷衍・独立節|文同格|関係詞節|接触節/.test(item.clause_type)
                 );
                 const allApposItems =
                     item.role === "同格" &&
@@ -288,8 +292,12 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                     groupWrap.className = isApposSub
                         ? `mod-clause-group role-同格${subBorderCls ? " " + subBorderCls : ""}`
                         : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
-                    appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
-                    if (isApposSub) {
+                    if (hasAdnominalModifierSubChunk(sub)) {
+                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv);
+                    } else {
+                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
+                    }
+                    if (isApposSub || Boolean(sub.clause_type)) {
                         const subRoleBadge = document.createElement("span");
                         subRoleBadge.className = "chunk-role";
                         subRoleBadge.textContent = getChunkDisplayRoleText(sub, true);

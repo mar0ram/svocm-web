@@ -114,7 +114,7 @@ export function isAdnominalHeadSubChunk(sub, parentChunk = null) {
 export function hasAdnominalModifierSubChunk(chunk) {
     if (!chunk || !Array.isArray(chunk.sub_chunks) || chunk.sub_chunks.length < 2) return false;
     if (isCoordContainerRole(chunk.role)) return false;
-    if (chunk.clause_type && /節|構文|不定詞|動名詞|動詞|前置詞|並列/.test(chunk.clause_type)) {
+    if (chunk.clause_type && /節|構文|不定詞|動名詞|動詞|前置詞＋|並列/.test(chunk.clause_type)) {
         return false;
     }
     const isPostnominalToInf = (s) =>
