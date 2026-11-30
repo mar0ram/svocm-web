@@ -399,10 +399,58 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
       let cur = createLeafNode(headTok, inModClause, grayLevel);
 
-      for (let i = lefts.length - 1; i >= 0; i--) {
-        const leftSub = buildDepSubtree(lefts[i], false);
+      const leftNodes = [];
+      let li = 0;
+      while (li < lefts.length) {
+        if (
+          lefts[li].dep === "mark" &&
+          lefts[li].tag !== "TO" &&
+          String(lefts[li].lemma || "").toLowerCase() !== "to"
+        ) {
+          let lj = li + 1;
+          while (
+            lj < lefts.length &&
+            lefts[lj].dep === "mark" &&
+            lefts[lj].tag !== "TO" &&
+            String(lefts[lj].lemma || "").toLowerCase() !== "to"
+          ) {
+            lj++;
+          }
+          if (lj - li >= 2) {
+            let markNode = buildDepSubtree(lefts[li], false);
+            for (let mk = li + 1; mk < lj; mk++) {
+              const nextMark = buildDepSubtree(lefts[mk], false);
+              markNode = mergeTwoNodes(markNode, nextMark, "句", "Phrase", inModClause, grayLevel);
+            }
+            leftNodes.push(markNode);
+            li = lj;
+            continue;
+          }
+        }
+
+        const isAuxTok =
+          (lefts[li].dep === "aux" || lefts[li].dep === "auxpass") &&
+          lefts[li].tag !== "TO" &&
+          String(lefts[li].lemma || "").toLowerCase() !== "to";
+        const nextIsNegTok =
+          li + 1 < lefts.length &&
+          (lefts[li + 1].dep === "neg" ||
+            /^(not|n['’]t)$/i.test(String(lefts[li + 1].text || "")));
+        if (isAuxTok && nextIsNegTok) {
+          const auxSub = buildDepSubtree(lefts[li], false);
+          const negSub = buildDepSubtree(lefts[li + 1], false);
+          leftNodes.push(mergeTwoNodes(auxSub, negSub, "句", "Phrase", inModClause, grayLevel));
+          li += 2;
+          continue;
+        }
+
+        leftNodes.push(buildDepSubtree(lefts[li], false));
+        li++;
+      }
+
+      for (let i = leftNodes.length - 1; i >= 0; i--) {
         const isFinalMerge = isTopLevel && i === 0 && rights.length === 0 && localRoots.length === 1;
-        cur = mergeTwoNodes(leftSub, cur, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
+        cur = mergeTwoNodes(leftNodes[i], cur, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
       }
 
       for (let i = 0; i < rights.length; i++) {
@@ -1219,9 +1267,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           (isToInfinitiveRole(n.chunkRole) && !(n.clauseType && /後置修飾/.test(n.clauseType)))
       )
     ) {
-      combined = childNodes[0];
-      for (let i = 1; i < childNodes.length; i++) {
-        combined = mergeTwoNodes(combined, childNodes[i], item.role, item.role, false, item.grayLevel);
+      const collapsedChildren = collapseCoordinatedArgRuns(childNodes, item.inModClause, item.grayLevel);
+      combined = collapsedChildren[0];
+      for (let i = 1; i < collapsedChildren.length; i++) {
+        combined = mergeTwoNodes(combined, collapsedChildren[i], item.role, item.role, item.inModClause, item.grayLevel);
       }
     } else {
       combined = buildClauseTreeFromNodes(childNodes, false, item.inModClause, item.grayLevel);
