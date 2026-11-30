@@ -172,7 +172,7 @@
 }
 
 .sub-chunk-sep.sep-equal {
-    color: #0d9488;
+    color: #a855f7;
     font-weight: 800;
     font-size: 1.05rem;
     padding: 0 4px;
@@ -183,9 +183,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #0f766e;
-    background-color: #f0fdfa;
-    border: 1.5px solid #14b8a6;
+    color: #7e22ce;
+    background-color: #faf5ff;
+    border: 1.5px solid #c084fc;
     border-radius: 999px;
     font-weight: 800;
     font-size: 0.95rem;
@@ -284,16 +284,16 @@
 }
 
 .role-強調部分 {
-    --role-border: #8b5cf6;
-    --role-bg: #f5f3ff;
-    --role-badge: #7c3aed;
+    --role-border: #8b5a2b;
+    --role-bg: #faf5f0;
+    --role-badge: #784421;
 }
 
 .role-同格 {
-    --role-border: #14b8a6;
-    --role-bg: #f0fdfa;
-    --role-badge: #0d9488;
-    color: #115e59;
+    --role-border: #c084fc;
+    --role-bg: #faf5ff;
+    --role-badge: #a855f7;
+    color: #6b21a8;
 }
 
 .role-Conj {
@@ -365,6 +365,29 @@
 
 .coord-border-5 {
     --coord-color: #65a30d;
+}
+
+/* 同格グループ (appos_group) 用の淡い紫系実線枠カラー */
+:is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).appos-border {
+    border-width: 2.5px;
+    border-style: solid;
+    border-color: var(--appos-color);
+}
+
+.appos-border-1 {
+    --appos-color: #c084fc;
+}
+
+.appos-border-2 {
+    --appos-color: #e879f9;
+}
+
+.appos-border-3 {
+    --appos-color: #b48ead;
+}
+
+.appos-border-4 {
+    --appos-color: #9f7aea;
 }
 
 /* 凡例 */

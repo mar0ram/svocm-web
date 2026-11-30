@@ -73,6 +73,35 @@ export function getCoordBorderClass(coordGroup) {
     return `coord-border coord-border-${idx + 1}`;
 }
 
+// 有効な同格グループ (数値または非空文字列の appos_group) を持つか判定するヘルパー
+export function hasApposGroup(apposGroup) {
+    if (typeof apposGroup === "number") return apposGroup > 0;
+    if (typeof apposGroup === "string") return apposGroup.trim().length > 0;
+    return false;
+}
+
+// appos_group から 0〜3 の決定的な枠線カラーインデックスを返すヘルパー
+export function getApposGroupColorIndex(apposGroup) {
+    if (typeof apposGroup === "number" && apposGroup > 0) {
+        return (apposGroup - 1) % 4;
+    }
+    if (typeof apposGroup === "string" && apposGroup.trim().length > 0) {
+        let hash = 0;
+        for (let i = 0; i < apposGroup.length; i++) {
+            hash = (hash * 31 + apposGroup.charCodeAt(i)) >>> 0;
+        }
+        return hash % 4;
+    }
+    return -1;
+}
+
+// 同格グループ (appos_group) 用の枠線カラークラスを返すヘルパー
+export function getApposBorderClass(apposGroup) {
+    const idx = getApposGroupColorIndex(apposGroup);
+    if (idx < 0) return "";
+    return `appos-border appos-border-${idx + 1}`;
+}
+
 // 同じ coord_group に属する並列要素同士のグレーレベルをグループ内の最大値に揃えるマップを計算するヘルパー
 export function computeCoordGroupGrayMap(chunkList, fallbackLevel = 0) {
     const map = {};
@@ -686,17 +715,20 @@ export function getChunkGrayLevel(chunk) {
 
 // チャンクの表示用ロール文字列を取得するヘルパー
 export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
-    if (includeClauseType && chunk.appos_target) {
-        const baseType = chunk.clause_type || chunk.role;
-        return `${baseType} (＝ ${chunk.appos_target})`;
+    if (
+        includeClauseType &&
+        isAppositiveChunk(chunk) &&
+        chunk.clause_type !== "文同格"
+    ) {
+        return "同格";
     }
     if (chunk.displayRoleLabel) {
         if (
             includeClauseType &&
             chunk.appos_link &&
-            !String(chunk.displayRoleLabel).includes("＝")
+            !String(chunk.displayRoleLabel).includes("同格")
         ) {
-            return `${chunk.displayRoleLabel} (＝ ${chunk.appos_link})`;
+            return `${chunk.displayRoleLabel} (同格)`;
         }
         return chunk.displayRoleLabel;
     }
@@ -704,13 +736,13 @@ export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
         const baseLabel = String(chunk.clause_type).startsWith(String(chunk.role))
             ? `${chunk.clause_type}`
             : `${chunk.role} (${chunk.clause_type})`;
-        if (chunk.appos_link) {
-            return `${baseLabel} (＝ ${chunk.appos_link})`;
+        if (chunk.appos_link && !baseLabel.includes("同格")) {
+            return `${baseLabel} (同格)`;
         }
         return baseLabel;
     }
     if (includeClauseType && chunk.appos_link) {
-        return `${chunk.role} (＝ ${chunk.appos_link})`;
+        return `${chunk.role} (同格)`;
     }
     return `${chunk.role}`;
 }
@@ -911,6 +943,17 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                     firstApposTarget && roleItems.every((c) => c.appos_target === firstApposTarget)
                         ? firstApposTarget
                         : null;
+                const firstApposGroup = chunkList[firstRoleIdx].appos_group;
+                const sharedApposGroup =
+                    hasApposGroup(firstApposGroup) &&
+                    roleItems.every((c) => c.appos_group === firstApposGroup)
+                        ? firstApposGroup
+                        : null;
+                const firstApposLink = chunkList[firstRoleIdx].appos_link || null;
+                const sharedApposLink =
+                    firstApposLink && roleItems.every((c) => c.appos_link === firstApposLink)
+                        ? firstApposLink
+                        : null;
                 const collapsedChunk = {
                     text: joinChunkSpanText(seq, tokens),
                     role: role,
@@ -922,6 +965,12 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                 };
                 if (sharedApposTarget) {
                     collapsedChunk.appos_target = sharedApposTarget;
+                }
+                if (sharedApposGroup !== null) {
+                    collapsedChunk.appos_group = sharedApposGroup;
+                }
+                if (sharedApposLink) {
+                    collapsedChunk.appos_link = sharedApposLink;
                 }
                 result.push(collapsedChunk);
                 i = j;

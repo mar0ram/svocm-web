@@ -2,6 +2,7 @@ import {
     clampGrayLevel,
     computeCoordGroupGrayMap,
     escapeHtml,
+    getApposBorderClass,
     getChunkDisplayRoleText,
     getChunkGrayLevel,
     getCoordBorderClass,
@@ -15,10 +16,20 @@ import {
     shouldUseEqualSep
 } from "./chunk_logic.js";
 
+// 等位接続グループ・同格グループの枠線クラスを結合して返すヘルパー
+function getChunkBorderClasses(coordGroup = null, apposGroup = null) {
+    const classes = [];
+    const coordCls = getCoordBorderClass(coordGroup);
+    if (coordCls) classes.push(coordCls);
+    const apposCls = getApposBorderClass(apposGroup);
+    if (apposCls) classes.push(apposCls);
+    return classes.join(" ");
+}
+
 // 1つのインライン要素（先行詞や節内のチャンクチップ）を生成するヘルパー
-function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null) {
+function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null) {
     const chip = document.createElement("div");
-    const borderCls = getCoordBorderClass(coordGroup);
+    const borderCls = getChunkBorderClasses(coordGroup, apposGroup);
     chip.className = `inline-chunk-item ${colorClass}${borderCls ? " " + borderCls : ""}`;
     chip.innerHTML = `
     <span class="inline-chunk-text">${escapeHtml(text)}</span>
@@ -49,7 +60,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
             ? coordGrayMap[item.coord_group]
             : (hasSubs ? getChunkGrayLevel(item) : clampGrayLevel(currentGrayLevel));
         const itemShadeClass = `m-shade-${clampGrayLevel(itemGrayLevel)}`;
-        const itemBorderCls = getCoordBorderClass(item.coord_group);
+        const itemBorderCls = getChunkBorderClasses(item.coord_group, item.appos_group);
         const itemBorderSuffix = itemBorderCls ? ` ${itemBorderCls}` : "";
 
         if (hasSubs) {
@@ -85,9 +96,11 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         const antColor = forceGrayScale ? headShadeClass : `role-${safeRole}`;
                         const antLabel = isRelMod
                             ? `${item.role} (先行詞)`
-                            : (sub.displayRoleLabel || item.displayRoleLabel || sub.role);
+                            : (sub.appos_link
+                                ? getChunkDisplayRoleText(sub, true)
+                                : (sub.displayRoleLabel || item.displayRoleLabel || sub.role));
                         if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
-                            const subBorderCls = getCoordBorderClass(sub.coord_group);
+                            const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                             const antWrap = document.createElement("div");
                             antWrap.className = `mod-clause-group ${antColor}${subBorderCls ? " " + subBorderCls : ""}`;
                             appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv);
@@ -97,7 +110,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             antWrap.appendChild(antRoleBadge);
                             targetContainer.appendChild(antWrap);
                         } else {
-                            targetContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColor, sub.coord_group));
+                            targetContainer.appendChild(
+                                createInlineChunkChip(sub.text, antLabel, antColor, sub.coord_group, sub.appos_group)
+                            );
                         }
                         hasAppendedSub = true;
                     } else if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
@@ -106,7 +121,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                                 innerCoordMap[sub.coord_group] !== undefined
                                 ? innerCoordMap[sub.coord_group]
                                 : getChunkGrayLevel(sub);
-                        const subBorderCls = getCoordBorderClass(sub.coord_group);
+                        const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                         const isApposSub = isAppositiveChunk(sub);
                         const groupWrap = document.createElement("div");
                         groupWrap.className = isApposSub
@@ -135,7 +150,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             ? "role-同格"
                             : `m-shade-${clampGrayLevel(subLv)}`;
                         targetContainer.appendChild(
-                            createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group)
+                            createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group, sub.appos_group)
                         );
                         hasAppendedSub = true;
                     }
@@ -195,7 +210,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
             const colorClass = isAppositiveChunk(item)
                 ? "role-同格"
                 : (forceGrayScale || isModRole ? itemShadeClass : `role-${safeRole}`);
-            container.appendChild(createInlineChunkChip(item.text, roleLabel, colorClass, item.coord_group));
+            container.appendChild(
+                createInlineChunkChip(item.text, roleLabel, colorClass, item.coord_group, item.appos_group)
+            );
         }
     });
 }
@@ -219,7 +236,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
     const outerGrayLevel = mappedGrayLevel;
     const boxRoleClass = isApposChunk ? "role-同格" : `role-${safeRole}`;
     const shadeClass = !isApposChunk && (isMod || isCoordContainer) ? ` m-shade-${clampGrayLevel(outerGrayLevel)}` : "";
-    const borderCls = getCoordBorderClass(chunk.coord_group);
+    const borderCls = getChunkBorderClasses(chunk.coord_group, chunk.appos_group);
     const borderSuffix = borderCls ? ` ${borderCls}` : "";
 
     if (hasSubs) {
@@ -264,9 +281,11 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                     const antColorClass = isMod ? `m-shade-${clampGrayLevel(chunkGrayLevel)}` : `role-${safeRole}`;
                     const antLabel = isRelMod
                         ? "先行詞"
-                        : (sub.displayRoleLabel || chunk.displayRoleLabel || sub.role);
+                        : (sub.appos_link
+                            ? getChunkDisplayRoleText(sub, true)
+                            : (sub.displayRoleLabel || chunk.displayRoleLabel || sub.role));
                     if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
-                        const subBorderCls = getCoordBorderClass(sub.coord_group);
+                        const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                         const antWrap = document.createElement("div");
                         antWrap.className = `mod-clause-group ${antColorClass}${subBorderCls ? " " + subBorderCls : ""}`;
                         appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel);
@@ -276,7 +295,9 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                         antWrap.appendChild(antRoleBadge);
                         subContainer.appendChild(antWrap);
                     } else {
-                        subContainer.appendChild(createInlineChunkChip(sub.text, antLabel, antColorClass, sub.coord_group));
+                        subContainer.appendChild(
+                            createInlineChunkChip(sub.text, antLabel, antColorClass, sub.coord_group, sub.appos_group)
+                        );
                     }
                     hasAppendedAny = true;
                 } else if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
@@ -286,7 +307,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                             innerCoordMap[sub.coord_group] !== undefined
                             ? innerCoordMap[sub.coord_group]
                             : getChunkGrayLevel(sub);
-                    const subBorderCls = getCoordBorderClass(sub.coord_group);
+                    const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                     const isApposSub = isAppositiveChunk(sub);
                     const groupWrap = document.createElement("div");
                     groupWrap.className = isApposSub
@@ -315,7 +336,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                         ? "role-同格"
                         : `m-shade-${clampGrayLevel(subLv)}`;
                     subContainer.appendChild(
-                        createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group)
+                        createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group, sub.appos_group)
                     );
                     hasAppendedAny = true;
                 }
