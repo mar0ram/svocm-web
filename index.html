@@ -93,7 +93,10 @@
             <h3>日本語訳</h3>
             <span id="en-translation-mode-badge" class="translation-mode-badge hidden"></span>
           </div>
-          <button id="en-translate-btn" class="secondary-btn translation-trigger-btn" type="button">日本語訳を表示</button>
+          <div class="translation-header-actions">
+            <button id="en-translation-toggle-btn" class="text-btn translation-toggle-btn hidden" type="button" aria-expanded="true" aria-controls="en-translation-body">閉じる</button>
+            <button id="en-translate-btn" class="secondary-btn translation-trigger-btn" type="button">日本語訳を表示</button>
+          </div>
         </div>
 
         <div id="en-translation-error" class="error-box translation-error-box hidden"></div>
@@ -104,19 +107,23 @@
         </div>
 
         <div id="en-translation-body" class="translation-body hidden">
-          <div class="translation-block">
-            <div class="translation-block-label">① チャンク別訳（スラッシュ訳）</div>
-            <div id="en-translation-chunks" class="translation-chunks"></div>
-          </div>
+          <div class="translation-body-inner">
+            <div class="translation-body-content">
+              <div class="translation-block">
+                <div class="translation-block-label">① チャンク別訳（スラッシュ訳）</div>
+                <div id="en-translation-chunks" class="translation-chunks"></div>
+              </div>
 
-          <div class="translation-block">
-            <div class="translation-block-label">② 構造直訳</div>
-            <p id="en-translation-literal" class="translation-text"></p>
-          </div>
+              <div class="translation-block">
+                <div class="translation-block-label">② 構造直訳</div>
+                <p id="en-translation-literal" class="translation-text"></p>
+              </div>
 
-          <div class="translation-block">
-            <div class="translation-block-label">③ 自然な意訳</div>
-            <p id="en-translation-natural" class="translation-text"></p>
+              <div class="translation-block">
+                <div class="translation-block-label">③ 自然な意訳</div>
+                <p id="en-translation-natural" class="translation-text"></p>
+              </div>
+            </div>
           </div>
         </div>
       </div>

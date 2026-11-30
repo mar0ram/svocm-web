@@ -52,6 +52,7 @@ const enResult = document.getElementById("en-result");
 const interpretationTabs = document.getElementById("en-interpretation-tabs");
 
 const translationModeBadge = document.getElementById("en-translation-mode-badge");
+const translationToggleBtn = document.getElementById("en-translation-toggle-btn");
 const translateBtn = document.getElementById("en-translate-btn");
 const translationError = document.getElementById("en-translation-error");
 const translationLoading = document.getElementById("en-translation-loading");
@@ -345,12 +346,25 @@ function clearTranslationError() {
   translationError.classList.add("hidden");
 }
 
+function setTranslationCollapsed(collapsed) {
+  if (translationBody) {
+    translationBody.classList.toggle("is-collapsed", collapsed);
+    translationBody.setAttribute("aria-hidden", String(collapsed));
+  }
+  if (translationToggleBtn) {
+    translationToggleBtn.textContent = collapsed ? "開く" : "閉じる";
+    translationToggleBtn.setAttribute("aria-expanded", String(!collapsed));
+  }
+}
+
 function resetTranslationView() {
   abortActiveTranslation();
   currentTranslationContext = null;
   clearTranslationError();
   if (translationLoading) translationLoading.classList.add("hidden");
   if (translationBody) translationBody.classList.add("hidden");
+  setTranslationCollapsed(false);
+  if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
   if (translationChunksEl) translationChunksEl.innerHTML = "";
   if (translationLiteralEl) translationLiteralEl.textContent = "";
   if (translationNaturalEl) translationNaturalEl.textContent = "";
@@ -410,6 +424,11 @@ function renderTranslationResult(data) {
   translationLiteralEl.textContent = data.literal_translation || "";
   translationNaturalEl.textContent = data.natural_translation || "";
   translationBody.classList.remove("hidden");
+  setTranslationCollapsed(false);
+
+  if (translationToggleBtn) {
+    translationToggleBtn.classList.remove("hidden");
+  }
 
   if (translateBtn) {
     translateBtn.disabled = false;
@@ -451,6 +470,8 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   }
 
   if (translationBody) translationBody.classList.add("hidden");
+  setTranslationCollapsed(false);
+  if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
   if (translationChunksEl) translationChunksEl.innerHTML = "";
   if (translationLiteralEl) translationLiteralEl.textContent = "";
   if (translationNaturalEl) translationNaturalEl.textContent = "";
@@ -458,6 +479,16 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     translateBtn.disabled = false;
     translateBtn.textContent = "日本語訳を表示";
   }
+}
+
+if (translationToggleBtn) {
+  translationToggleBtn.addEventListener("click", () => {
+    if (!translationBody || translationBody.classList.contains("hidden")) {
+      return;
+    }
+    const willCollapse = !translationBody.classList.contains("is-collapsed");
+    setTranslationCollapsed(willCollapse);
+  });
 }
 
 if (translateBtn) {
@@ -477,6 +508,8 @@ if (translateBtn) {
 
     clearTranslationError();
     if (translationBody) translationBody.classList.add("hidden");
+    setTranslationCollapsed(false);
+    if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
     if (translationLoading) translationLoading.classList.remove("hidden");
     translateBtn.disabled = true;
     translateBtn.textContent = "翻訳中...";

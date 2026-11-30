@@ -207,6 +207,27 @@ details[open]>.collapsible-summary::after {
     white-space: nowrap;
 }
 
+.translation-header-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.text-btn.translation-toggle-btn {
+    padding: 7px 12px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.text-btn.translation-toggle-btn:hover {
+    background: var(--bg-subtle);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
 .secondary-btn.translation-trigger-btn {
     padding: 7px 14px;
     font-size: 0.88rem;
@@ -252,12 +273,36 @@ details[open]>.collapsible-summary::after {
 }
 
 .translation-body {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
+}
+
+.translation-body.is-collapsed {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.translation-body-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+
+.translation-body-content {
     display: flex;
     flex-direction: column;
     gap: 14px;
     margin-top: 14px;
     padding-top: 14px;
     border-top: 1px solid var(--border-light);
+    transform: translateY(0);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.translation-body.is-collapsed .translation-body-content {
+    transform: translateY(-8px);
 }
 
 .translation-block {
