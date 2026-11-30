@@ -263,6 +263,44 @@
     color: var(--text-subtle);
 }
 
+.history-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border-light);
+    background: var(--bg-surface);
+    flex-shrink: 0;
+}
+
+.history-page-info {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.text-btn.history-page-btn {
+    padding: 6px 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.text-btn.history-page-btn:hover:not(:disabled) {
+    background: var(--bg-subtle);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+}
+
+.text-btn.history-page-btn:disabled {
+    background: var(--bg-subtle);
+    color: var(--text-faint);
+    border-color: var(--border-light);
+    cursor: not-allowed;
+}
+
 /* 削除確認ポップアップ */
 .confirm-modal-overlay {
     z-index: 1100;

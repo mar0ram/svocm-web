@@ -13,7 +13,12 @@ import {
   renderTokensTable
 } from "./js/chunk_renderer.js";
 import { buildHierarchicalTreeSvg } from "./js/tree_renderer.js";
-import { addSearchHistory, initHistoryModal } from "./js/history.js";
+import {
+  addSearchHistory,
+  getHistoryTranslation,
+  initHistoryModal,
+  saveHistoryTranslation
+} from "./js/history.js";
 import { initOcrModal } from "./js/ocr_modal.js";
 
 // ★ここにRenderで発行されたURLを設定してください（末尾の / は不要）
@@ -443,10 +448,12 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
 
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
-  const cacheKey = `${fullText}::${interpKey}::${pattern}`;
+  const translationKey = `${interpKey}::${pattern}`;
+  const cacheKey = `${fullText}::${translationKey}`;
 
   currentTranslationContext = {
     cacheKey,
+    translationKey,
     text: fullText,
     pattern,
     chunks: sanitizeChunksForTranslation(displayChunks),
@@ -463,8 +470,11 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     }
   }
 
-  const cached = translationCache.get(cacheKey);
+  const cached =
+    translationCache.get(cacheKey) ||
+    getHistoryTranslation(fullText, translationKey);
   if (cached) {
+    translationCache.set(cacheKey, cached);
     renderTranslationResult(cached);
     return;
   }
@@ -547,6 +557,7 @@ if (translateBtn) {
       statusText.textContent = "サーバー準備完了";
 
       translationCache.set(ctx.cacheKey, data);
+      saveHistoryTranslation(ctx.text, ctx.translationKey, data);
 
       if (currentTranslationContext && currentTranslationContext.cacheKey === ctx.cacheKey) {
         renderTranslationResult(data);

@@ -1,5 +1,6 @@
 const HISTORY_STORAGE_KEY = "svocm_search_history_v1";
-const MAX_HISTORY_ITEMS = 30;
+const MAX_HISTORY_ITEMS = 50;
+const HISTORY_PAGE_SIZE = 25;
 
 // 保存日時を読みやすい形式 (YYYY/MM/DD HH:MM) に整形
 function formatSavedAt(timestamp) {
@@ -31,30 +32,118 @@ export function loadSearchHistory() {
 
 // localStorage へ検索履歴を保存する
 function saveSearchHistory(items) {
+  const trimmed = items.slice(0, MAX_HISTORY_ITEMS);
   try {
-    localStorage.setItem(
-      HISTORY_STORAGE_KEY,
-      JSON.stringify(items.slice(0, MAX_HISTORY_ITEMS))
-    );
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
   } catch (_) {
-    // ストレージ制限時などはアプリ本体を止めない
+    // ストレージ容量超過時は古い履歴の翻訳データから順に削減して再保存を試みる
+    const fallback = trimmed.map((item) => ({ ...item }));
+    for (let i = fallback.length - 1; i >= 0; i--) {
+      if (!fallback[i].translations) continue;
+      delete fallback[i].translations;
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(fallback));
+        return;
+      } catch (__) {
+        // 次の古い履歴からさらに削減
+      }
+    }
   }
 }
 
-// 英文を履歴の先頭に追加する（同一英文は重複させず先頭へ移動・最大30件）
+function sanitizeTranslationPayload(data) {
+  if (!data || typeof data !== "object") return null;
+  const chunkTranslations = Array.isArray(data.chunk_translations)
+    ? data.chunk_translations
+        .filter((item) => item && typeof item === "object")
+        .map((item, idx) => ({
+          index: typeof item.index === "number" ? item.index : idx,
+          role: typeof item.role === "string" ? item.role : "M",
+          english: typeof item.english === "string" ? item.english : "",
+          japanese: typeof item.japanese === "string" ? item.japanese : ""
+        }))
+    : [];
+  const literal = typeof data.literal_translation === "string" ? data.literal_translation : "";
+  const natural = typeof data.natural_translation === "string" ? data.natural_translation : "";
+  if (!literal && !natural && chunkTranslations.length === 0) return null;
+
+  return {
+    chunk_translations: chunkTranslations,
+    literal_translation: literal,
+    natural_translation: natural,
+    model: typeof data.model === "string" ? data.model : ""
+  };
+}
+
+// 英文を履歴の先頭に追加する（同一英文は重複させず保存済み日本語訳を引き継いで先頭へ移動・最大50件）
 export function addSearchHistory(text) {
   const cleanText = String(text || "").trim();
   if (!cleanText) return loadSearchHistory();
 
-  const current = loadSearchHistory().filter((item) => item.text !== cleanText);
+  const existingList = loadSearchHistory();
+  const existingItem = existingList.find((item) => item.text === cleanText);
+  const current = existingList.filter((item) => item.text !== cleanText);
   const newItem = {
-    id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id: existingItem && existingItem.id
+      ? existingItem.id
+      : `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     text: cleanText,
     savedAt: Date.now()
   };
+  if (
+    existingItem &&
+    existingItem.translations &&
+    typeof existingItem.translations === "object"
+  ) {
+    newItem.translations = existingItem.translations;
+  }
   const updated = [newItem, ...current].slice(0, MAX_HISTORY_ITEMS);
   saveSearchHistory(updated);
   return updated;
+}
+
+// 履歴内の該当英文に日本語訳（解釈・文型キー別）を紐づけて保存する
+export function saveHistoryTranslation(text, translationKey, translationData) {
+  const cleanText = String(text || "").trim();
+  const key = String(translationKey || "").trim();
+  const sanitized = sanitizeTranslationPayload(translationData);
+  if (!cleanText || !key || !sanitized) return;
+
+  const items = loadSearchHistory();
+  const targetIndex = items.findIndex((item) => item.text === cleanText);
+
+  if (targetIndex >= 0) {
+    const target = items[targetIndex];
+    const nextTranslations =
+      target.translations && typeof target.translations === "object"
+        ? { ...target.translations, [key]: sanitized }
+        : { [key]: sanitized };
+    items[targetIndex] = { ...target, translations: nextTranslations };
+    saveSearchHistory(items);
+    return;
+  }
+
+  const newItem = {
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    text: cleanText,
+    savedAt: Date.now(),
+    translations: { [key]: sanitized }
+  };
+  saveSearchHistory([newItem, ...items].slice(0, MAX_HISTORY_ITEMS));
+}
+
+// 履歴に保存されている日本語訳を取得する
+export function getHistoryTranslation(text, translationKey) {
+  const cleanText = String(text || "").trim();
+  const key = String(translationKey || "").trim();
+  if (!cleanText || !key) return null;
+
+  const items = loadSearchHistory();
+  const target = items.find((item) => item.text === cleanText);
+  if (!target || !target.translations || typeof target.translations !== "object") {
+    return null;
+  }
+  return target.translations[key] || null;
 }
 
 // 指定IDの履歴を1件削除する
@@ -73,8 +162,13 @@ function clearAllSearchHistory() {
 // 履歴ポップアップおよび削除確認ダイアログの初期化
 export function initHistoryModal({ openBtn, onSelect }) {
   const historyModal = document.getElementById("history-modal");
+  const historyBody = historyModal ? historyModal.querySelector(".history-modal-body") : null;
   const historyCount = document.getElementById("history-count");
   const historyList = document.getElementById("history-list");
+  const paginationEl = document.getElementById("history-pagination");
+  const prevPageBtn = document.getElementById("history-prev-btn");
+  const pageInfoEl = document.getElementById("history-page-info");
+  const nextPageBtn = document.getElementById("history-next-btn");
   const clearAllBtn = document.getElementById("history-clear-all-btn");
   const closeBtn = document.getElementById("history-close-btn");
 
@@ -94,6 +188,7 @@ export function initHistoryModal({ openBtn, onSelect }) {
   }
 
   let pendingConfirmAction = null;
+  let currentPage = 1;
 
   function syncBodyScrollLock() {
     const isHistoryOpen = !historyModal.classList.contains("hidden");
@@ -133,11 +228,27 @@ export function initHistoryModal({ openBtn, onSelect }) {
 
   function renderHistoryList() {
     const items = loadSearchHistory();
+    const totalPages = Math.max(1, Math.ceil(items.length / HISTORY_PAGE_SIZE));
+    if (currentPage > totalPages) currentPage = totalPages;
+    if (currentPage < 1) currentPage = 1;
+
     if (historyCount) {
       historyCount.textContent = `${items.length} / ${MAX_HISTORY_ITEMS}件`;
     }
     if (clearAllBtn) {
       clearAllBtn.disabled = items.length === 0;
+    }
+    if (paginationEl) {
+      paginationEl.classList.toggle("hidden", totalPages <= 1);
+    }
+    if (pageInfoEl) {
+      pageInfoEl.textContent = `${currentPage} / ${totalPages} ページ`;
+    }
+    if (prevPageBtn) {
+      prevPageBtn.disabled = currentPage <= 1;
+    }
+    if (nextPageBtn) {
+      nextPageBtn.disabled = currentPage >= totalPages;
     }
 
     historyList.innerHTML = "";
@@ -149,7 +260,10 @@ export function initHistoryModal({ openBtn, onSelect }) {
       return;
     }
 
-    items.forEach((item) => {
+    const startIndex = (currentPage - 1) * HISTORY_PAGE_SIZE;
+    const pageItems = items.slice(startIndex, startIndex + HISTORY_PAGE_SIZE);
+
+    pageItems.forEach((item) => {
       const li = document.createElement("li");
       li.className = "history-item";
 
@@ -203,7 +317,9 @@ export function initHistoryModal({ openBtn, onSelect }) {
   }
 
   function openHistoryModal() {
+    currentPage = 1;
     renderHistoryList();
+    if (historyBody) historyBody.scrollTop = 0;
     historyModal.classList.remove("hidden");
     syncBodyScrollLock();
   }
@@ -219,6 +335,21 @@ export function initHistoryModal({ openBtn, onSelect }) {
   }
   if (closeBtn) {
     closeBtn.addEventListener("click", closeHistoryModal);
+  }
+  if (prevPageBtn) {
+    prevPageBtn.addEventListener("click", () => {
+      if (currentPage <= 1) return;
+      currentPage -= 1;
+      renderHistoryList();
+      if (historyBody) historyBody.scrollTop = 0;
+    });
+  }
+  if (nextPageBtn) {
+    nextPageBtn.addEventListener("click", () => {
+      currentPage += 1;
+      renderHistoryList();
+      if (historyBody) historyBody.scrollTop = 0;
+    });
   }
   if (clearAllBtn) {
     clearAllBtn.addEventListener("click", () => {

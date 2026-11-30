@@ -187,7 +187,7 @@
       <div class="history-modal-header">
         <div class="history-modal-title-group">
           <h2 id="history-modal-title">検索履歴</h2>
-          <span id="history-count" class="history-count-badge">0 / 30件</span>
+          <span id="history-count" class="history-count-badge">0 / 50件</span>
         </div>
         <div class="history-modal-header-actions">
           <button id="history-clear-all-btn" class="history-clear-all-btn" type="button" disabled>すべて削除</button>
@@ -196,6 +196,11 @@
       </div>
       <div class="history-modal-body">
         <ul id="history-list" class="history-list"></ul>
+      </div>
+      <div id="history-pagination" class="history-pagination hidden" aria-label="検索履歴のページ切り替え">
+        <button id="history-prev-btn" class="text-btn history-page-btn" type="button" disabled>← 前へ</button>
+        <span id="history-page-info" class="history-page-info">1 / 1 ページ</span>
+        <button id="history-next-btn" class="text-btn history-page-btn" type="button" disabled>次へ →</button>
       </div>
     </div>
   </div>
