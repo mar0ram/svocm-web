@@ -353,11 +353,11 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     };
   }
 
-  function mergeTwoNodes(leftNode, rightNode, label, role, inModClause = false, grayLevel = 0) {
-    const level = Math.max(leftNode.level, rightNode.level) + 1;
-    const x = (leftNode.x + rightNode.x) / 2;
-    const isModNode = inModClause || (leftNode.inModClause && rightNode.inModClause);
-    const gLevel = Math.max(grayLevel || 0, leftNode.grayLevel || 0, rightNode.grayLevel || 0);
+  function mergeMultipleNodes(nodes, label, role, inModClause = false, grayLevel = 0) {
+    const level = Math.max(...nodes.map((n) => n.level)) + 1;
+    const x = (nodes[0].x + nodes[nodes.length - 1].x) / 2;
+    const isModNode = inModClause || nodes.every((n) => n.inModClause);
+    const gLevel = Math.max(grayLevel || 0, ...nodes.map((n) => n.grayLevel || 0));
     const parent = {
       x,
       level,
@@ -366,9 +366,13 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       inModClause: isModNode,
       grayLevel: gLevel
     };
-    mergeEdges.push({ parent, left: leftNode, right: rightNode });
+    mergeEdges.push({ parent, children: nodes });
     mergeNodes.push(parent);
     return parent;
+  }
+
+  function mergeTwoNodes(leftNode, rightNode, label, role, inModClause = false, grayLevel = 0) {
+    return mergeMultipleNodes([leftNode, rightNode], label, role, inModClause, grayLevel);
   }
 
   // spaCyの親子関係(head_id)を直接たどってチャンク内部の逆V字結合を組み立てる
@@ -597,33 +601,13 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
               ? "並列節"
               : (allAreClauses ? `${role} (並列節)` : `${role} (並列句)`));
 
-          const mergedItems = [];
-          let m = 0;
-          while (m < seq.length) {
-            const isLeadNotOnlyMod = m === 0 && hasLeadPreconj && seq[0].chunkRole === "M";
-            if ((seq[m].chunkRole === "Conj" || isLeadNotOnlyMod) && m + 1 < seq.length) {
-              const leadPrefix = isLeadNotOnlyMod ? "M" : "Conj";
-              const stepLbl = isCoordVp
-                ? `${leadPrefix} + VP`
-                : (isCoordClause ? `${leadPrefix} + 節` : `${leadPrefix} + ${role}`);
-              const cRight = mergeTwoNodes(seq[m], seq[m + 1], stepLbl, mergedRoleKey, inModClause, grayLevel);
-              cRight.chunkRole = role;
-              mergedItems.push(cRight);
-              m += 2;
-            } else {
-              mergedItems.push(seq[m]);
-              m++;
-            }
-          }
-          let coordNode = mergedItems[0];
-          for (let k = 1; k < mergedItems.length; k++) {
-            const isLast = k === mergedItems.length - 1;
-            const pairLbl = isCoordVp
-              ? "VP + VP"
-              : (isCoordClause ? "節 + 節" : `${role} + ${role}`);
-            const lbl = isLast ? finalCoordLabel : pairLbl;
-            coordNode = mergeTwoNodes(coordNode, mergedItems[k], lbl, mergedRoleKey, inModClause, grayLevel);
-          }
+          const coordNode = mergeMultipleNodes(
+            seq,
+            finalCoordLabel,
+            mergedRoleKey,
+            inModClause,
+            grayLevel
+          );
           coordNode.chunkRole = isCoordVp ? "V" : role;
           coordNode.displayRoleLabel = isCoordVp || isCoordClause
             ? finalCoordLabel
@@ -765,26 +749,19 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           const ed = ci + 1 < clauseStarts.length ? clauseStarts[ci + 1] : nodesSlice.length;
           const seg = nodesSlice.slice(st, ed);
           if (seg[0].chunkRole === "Conj" && seg.length > 1) {
-            const innerCl = buildClauseTreeFromNodes(seg.slice(1), false, inModClause, grayLevel);
-            clauseTreeUnits.push(mergeTwoNodes(seg[0], innerCl, "Conj + 節", "VP", inModClause, grayLevel));
+            clauseTreeUnits.push(seg[0]);
+            clauseTreeUnits.push(buildClauseTreeFromNodes(seg.slice(1), false, inModClause, grayLevel));
           } else {
             clauseTreeUnits.push(buildClauseTreeFromNodes(seg, false, inModClause, grayLevel));
           }
         }
-        let combinedClauses = clauseTreeUnits[0];
-        for (let ci = 1; ci < clauseTreeUnits.length; ci++) {
-          const isTop = isTopSentence && ci === clauseTreeUnits.length - 1;
-          const topLbl = isTop ? "文 (重文)" : "節 + 節";
-          combinedClauses = mergeTwoNodes(
-            combinedClauses,
-            clauseTreeUnits[ci],
-            topLbl,
-            isTop ? "Sentence" : "VP",
-            inModClause,
-            grayLevel
-          );
-        }
-        return combinedClauses;
+        return mergeMultipleNodes(
+          clauseTreeUnits,
+          isTopSentence ? "文 (重文)" : "並列節",
+          isTopSentence ? "Sentence" : "VP",
+          inModClause,
+          grayLevel
+        );
       }
 
       const firstVIdx = vIndicesAll[0];
@@ -926,37 +903,17 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           vi++;
         }
 
-        const mergedVItems = [];
-        let m = 0;
-        while (m < vWithAdvSeq.length) {
-          if (vWithAdvSeq[m].chunkRole === "Conj" && m + 1 < vWithAdvSeq.length) {
-            const cRight = mergeTwoNodes(vWithAdvSeq[m], vWithAdvSeq[m + 1], "Conj + V", "V", inModClause, grayLevel);
-            cRight.chunkRole = "V";
-            cRight.tokens = [
-              ...(vWithAdvSeq[m].tokens || []),
-              ...(vWithAdvSeq[m + 1].tokens || [])
-            ];
-            mergedVItems.push(cRight);
-            m += 2;
-          } else {
-            mergedVItems.push(vWithAdvSeq[m]);
-            m++;
-          }
-        }
-        let coordVNode = mergedVItems[0];
-        const allCoordVTokens = [...(coordVNode.tokens || [])];
-        for (let k = 1; k < mergedVItems.length; k++) {
-          const isLast = k === mergedVItems.length - 1;
-          allCoordVTokens.push(...(mergedVItems[k].tokens || []));
-          coordVNode = mergeTwoNodes(
-            coordVNode,
-            mergedVItems[k],
-            isLast ? "V (並列動詞)" : "V + V",
-            "V",
-            inModClause,
-            grayLevel
-          );
-        }
+        const allCoordVTokens = [];
+        vWithAdvSeq.forEach((n) => {
+          if (Array.isArray(n.tokens)) allCoordVTokens.push(...n.tokens);
+        });
+        const coordVNode = mergeMultipleNodes(
+          vWithAdvSeq,
+          "V (並列動詞)",
+          "V",
+          inModClause,
+          grayLevel
+        );
         coordVNode.chunkRole = "V";
         coordVNode.tokens = allCoordVTokens;
         nodesSlice = [
@@ -1023,29 +980,19 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           const singleVpNodes = nodesSlice.slice(startIdx, vEnd);
           const vpTree = buildClauseTreeFromNodes(singleVpNodes, false, inModClause, grayLevel);
           if (conjIdx !== -1) {
-            const leadLbl = nodesSlice[conjIdx].chunkRole === "M" ? "M + VP" : "Conj + VP";
-            vpSegments.push(mergeTwoNodes(nodesSlice[conjIdx], vpTree, leadLbl, "VP", inModClause, grayLevel));
-          } else {
-            vpSegments.push(vpTree);
+            vpSegments.push(nodesSlice[conjIdx]);
           }
+          vpSegments.push(vpTree);
         }
 
-        let combinedVp = vpSegments[0];
-        for (let k = 1; k < vpSegments.length; k++) {
-          const isLastVp = k === vpSegments.length - 1;
-          const isTopHere = isTopSentence && prefixNodes.length === 0 && isLastVp;
-          const vpLbl = isTopHere
-            ? "文 (Sentence)"
-            : (isLastVp ? "VP (並列述部)" : "VP + VP");
-          combinedVp = mergeTwoNodes(
-            combinedVp,
-            vpSegments[k],
-            vpLbl,
-            isTopHere ? "Sentence" : "VP",
-            inModClause,
-            grayLevel
-          );
-        }
+        const isTopHere = isTopSentence && prefixNodes.length === 0;
+        let combinedVp = mergeMultipleNodes(
+          vpSegments,
+          isTopHere ? "文 (Sentence)" : "VP (並列述部)",
+          isTopHere ? "Sentence" : "VP",
+          inModClause,
+          grayLevel
+        );
 
         for (let i = prefixNodes.length - 1; i >= 0; i--) {
           const isTop = isTopSentence && i === 0;
@@ -1316,7 +1263,167 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     buildClauseTreeFromNodes(topLevelNodes, true, false, 0);
   }
 
-  // 5. 高さとY座標・横幅の計算（接合部楕円が左右にはみ出さないよう余白を確保）
+  // 5. 枝と他ノードの干渉回避（ボトムアップ自動高さ調整＋必要時のみ上凸アーチ曲線で迂回）
+  const parentOf = new Map();
+  mergeEdges.forEach((edge) => {
+    const children = Array.isArray(edge.children) ? edge.children : [edge.left, edge.right];
+    children.forEach((c) => {
+      if (c) parentOf.set(c, edge.parent);
+    });
+  });
+
+  function isDescendantOf(node, ancestor) {
+    let cur = node;
+    while (cur) {
+      if (cur === ancestor) return true;
+      cur = parentOf.get(cur);
+    }
+    return false;
+  }
+
+  const nodeHalfPillW = new Map();
+  mergeNodes.forEach((node) => {
+    const pillW = Math.max(calcSvgTextWidth(node.label, 11) + 28, 46);
+    nodeHalfPillW.set(node, pillW / 2 + 8);
+  });
+
+  function collectBlockingObstacles(parent, child) {
+    const dx = parent.x - child.x;
+    if (Math.abs(dx) < 1) return [];
+    const minX = Math.min(parent.x, child.x);
+    const maxX = Math.max(parent.x, child.x);
+    const clearance = 0.55;
+    const blockers = [];
+
+    mergeNodes.forEach((obs) => {
+      if (obs === parent || obs === child) return;
+      if (isDescendantOf(parent, obs)) return;
+
+      const halfW = nodeHalfPillW.get(obs) || 32;
+      const obsLeft = obs.x - halfW;
+      const obsRight = obs.x + halfW;
+      if (obsRight <= minX || obsLeft >= maxX) return;
+
+      let xCheck;
+      if (child.x < parent.x) {
+        if (obsLeft > child.x) {
+          xCheck = Math.min(obsLeft, parent.x);
+        } else if (obs.x > child.x) {
+          xCheck = obs.x;
+        } else {
+          return;
+        }
+      } else {
+        if (obsRight < child.x) {
+          xCheck = Math.max(obsRight, parent.x);
+        } else if (obs.x < child.x) {
+          xCheck = obs.x;
+        } else {
+          return;
+        }
+      }
+
+      const t = (xCheck - child.x) / dx;
+      if (t <= 0.02 || t >= 0.99) return;
+
+      const lineLevelAtCheck = child.level + (parent.level - child.level) * t;
+      const reqLevel = obs.level + clearance;
+      const isSiblingBranch = isDescendantOf(obs, parent) && !isDescendantOf(obs, child);
+
+      if (isSiblingBranch) {
+        if (lineLevelAtCheck < reqLevel) {
+          blockers.push({ obs, xCheck, t, reqLevel });
+        }
+      } else {
+        const xNearP = child.x < parent.x
+          ? Math.min(obsRight, parent.x)
+          : Math.max(obsLeft, parent.x);
+        const tNearP = (xNearP - child.x) / dx;
+        const lineLevelNearP = child.level + (parent.level - child.level) * tNearP;
+        const segMinL = Math.min(lineLevelAtCheck, lineLevelNearP);
+        const segMaxL = Math.max(lineLevelAtCheck, lineLevelNearP);
+        if (segMaxL >= obs.level - 0.45 && segMinL < reqLevel) {
+          blockers.push({ obs, xCheck, t, reqLevel });
+        }
+      }
+    });
+
+    return blockers;
+  }
+
+  const MAX_EXTRA_LEVEL = 3.5;
+  const MIN_STRAIGHT_T = 0.25;
+  mergeEdges.forEach((edge) => {
+    const parent = edge.parent;
+    const children = (Array.isArray(edge.children) ? edge.children : [edge.left, edge.right]).filter(Boolean);
+    if (children.length === 0) return;
+
+    const baseLevel = Math.max(...children.map((c) => c.level)) + 1;
+    if (parent.level < baseLevel) {
+      parent.level = baseLevel;
+    }
+
+    let targetLevel = parent.level;
+    children.forEach((child) => {
+      const blockers = collectBlockingObstacles(parent, child);
+      blockers.forEach(({ t, reqLevel }) => {
+        if (t >= MIN_STRAIGHT_T) {
+          const needed = child.level + (reqLevel - child.level) / t;
+          if (needed - baseLevel <= MAX_EXTRA_LEVEL && needed > targetLevel) {
+            targetLevel = needed;
+          }
+        }
+      });
+    });
+
+    if (targetLevel > parent.level) {
+      parent.level = Math.ceil(targetLevel * 2) / 2;
+    }
+  });
+
+  const renderedEdges = [];
+  let maxCurvePeakLevel = 0;
+
+  mergeEdges.forEach((edge) => {
+    const parent = edge.parent;
+    const children = (Array.isArray(edge.children) ? edge.children : [edge.left, edge.right]).filter(Boolean);
+    children.forEach((child) => {
+      const blockers = collectBlockingObstacles(parent, child);
+      if (blockers.length === 0) {
+        renderedEdges.push({ parent, child, controlLevel: null });
+        return;
+      }
+
+      let controlLevel = Math.max(parent.level, child.level) + 0.8;
+      blockers.forEach(({ t, reqLevel }) => {
+        const u = Math.min(Math.max(1 - t, 0.08), 0.92);
+        const denom = 2 * (1 - u) * u;
+        const qLevel = (reqLevel - (1 - u) * (1 - u) * parent.level - u * u * child.level) / denom;
+        if (qLevel > controlLevel) {
+          controlLevel = qLevel;
+        }
+      });
+
+      const denomPeak = 2 * controlLevel - parent.level - child.level;
+      let peakLevel = Math.max(parent.level, child.level);
+      if (denomPeak > 1e-6) {
+        const uPeak = (controlLevel - parent.level) / denomPeak;
+        if (uPeak > 0 && uPeak < 1) {
+          peakLevel =
+            (1 - uPeak) * (1 - uPeak) * parent.level +
+            2 * (1 - uPeak) * uPeak * controlLevel +
+            uPeak * uPeak * child.level;
+        }
+      }
+      if (peakLevel > maxCurvePeakLevel) {
+        maxCurvePeakLevel = peakLevel;
+      }
+
+      renderedEdges.push({ parent, child, controlLevel });
+    });
+  });
+
+  // 6. 高さとY座標・横幅の計算（接合部楕円が左右にはみ出さないよう余白を確保）
   let maxRightEdge = currentX + padX;
   mergeNodes.forEach((node) => {
     const halfPill = (calcSvgTextWidth(node.label, 11) + 32) / 2;
@@ -1326,7 +1433,8 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   });
   const svgWidth = Math.max(Math.ceil(maxRightEdge), 520);
 
-  const maxLevel = mergeNodes.reduce((max, n) => Math.max(max, n.level), 0);
+  const maxNodeLevel = mergeNodes.reduce((max, n) => Math.max(max, n.level), 0);
+  const maxLevel = Math.max(maxNodeLevel, maxCurvePeakLevel);
   const maxBracketDepth = clauseBrackets.reduce((max, b) => Math.max(max, b.depth || 1), 0);
   const levelStepY = 50;
   const topPadY = 42;
@@ -1344,17 +1452,19 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
   let svgContent = "";
 
-  // (A) 逆V字の枝（直線）を描画
-  mergeEdges.forEach((edge) => {
-    const px = edge.parent.x;
-    const py = getNodeY(edge.parent);
-    const lx = edge.left.x;
-    const ly = getNodeY(edge.left);
-    const rx = edge.right.x;
-    const ry = getNodeY(edge.right);
-
-    svgContent += `<line x1="${px}" y1="${py}" x2="${lx}" y2="${ly}" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
-    svgContent += `<line x1="${px}" y1="${py}" x2="${rx}" y2="${ry}" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
+  // (A) 逆V字の枝（直線・必要時のみ上凸アーチ曲線）を描画
+  renderedEdges.forEach(({ parent, child, controlLevel }) => {
+    const px = parent.x;
+    const py = getNodeY(parent);
+    const cx = child.x;
+    const cy = getNodeY(child);
+    if (controlLevel === null) {
+      svgContent += `<line x1="${px}" y1="${py}" x2="${cx}" y2="${cy}" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
+    } else {
+      const qx = (px + cx) / 2;
+      const qy = treeBaseY - controlLevel * levelStepY;
+      svgContent += `<path d="M ${px} ${py} Q ${qx} ${qy} ${cx} ${cy}" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
+    }
   });
 
   // (B) 逆V字の結合点ラベル（楕円形：背景は階層グレー/SVOC維持、並列グループは枠線色のみ統一）を描画
