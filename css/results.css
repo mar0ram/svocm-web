@@ -1,12 +1,29 @@
 /* 統語ツリー SVG と拡大縮小コントロール */
+.tree-header-row {
+    gap: 10px;
+}
+
+.tree-title-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.tree-ai-actions {
+    margin-left: 0;
+}
+
 .zoom-controls {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     background: var(--bg-subtle);
     padding: 4px 8px;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-light);
+    touch-action: manipulation;
 }
 
 .zoom-btn {
@@ -19,10 +36,19 @@
     font-weight: 700;
     cursor: pointer;
     line-height: 1.2;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .zoom-btn:hover {
     background: var(--bg-muted);
+}
+
+.zoom-btn.zoom-fullscreen.is-active {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #ffffff;
 }
 
 .zoom-level {
@@ -31,6 +57,8 @@
     color: var(--text-secondary);
     min-width: 46px;
     text-align: center;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .tree-container {
@@ -41,6 +69,41 @@
     border: 1px solid var(--bg-muted);
     border-radius: var(--radius-md);
     background: var(--bg-surface);
+    -webkit-overflow-scrolling: touch;
+}
+
+/* 統語ツリーの全画面表示モード */
+body.tree-fullscreen-open {
+    overflow: hidden;
+}
+
+.tree-card.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    margin: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    border-radius: 0;
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-surface);
+    box-shadow: none;
+    overflow: hidden;
+}
+
+.tree-card.is-fullscreen .tree-header-row {
+    flex-shrink: 0;
+    margin-bottom: 10px;
+}
+
+.tree-card.is-fullscreen .tree-container {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
 }
 
 /* タップで開閉する詳細データ（details / summary） */
@@ -565,6 +628,19 @@ details[open]>.collapsible-summary::after {
         margin-left: 0;
         width: 100%;
         justify-content: flex-start;
+    }
+
+    .tree-title-group {
+        width: 100%;
+    }
+
+    .zoom-controls {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    .tree-card.is-fullscreen {
+        padding: 10px 12px 12px;
     }
 
     .ai-correct-note-header .api-model-badge {

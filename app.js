@@ -40,15 +40,18 @@ const clearBtn = document.getElementById("clear-btn");
 const analyzeBtn = document.getElementById("analyze-btn");
 const historyBtn = document.getElementById("history-btn");
 
+const treeCard = document.getElementById("en-tree-card");
 const zoomInBtn = document.getElementById("zoom-in-btn");
 const zoomOutBtn = document.getElementById("zoom-out-btn");
 const zoomFitBtn = document.getElementById("zoom-fit-btn");
 const zoomResetBtn = document.getElementById("zoom-reset-btn");
 const zoomLevelText = document.getElementById("zoom-level-text");
+const treeFullscreenBtn = document.getElementById("tree-fullscreen-btn");
 
 let currentTreeZoom = 1.0;
 let baseTreeWidth = 520;
 let baseTreeHeight = 300;
+let isTreeFullscreen = false;
 
 const errorBox = document.getElementById("error-box");
 const warningBox = document.getElementById("warning-box");
@@ -77,6 +80,13 @@ const sourceAiBtn = document.getElementById("en-source-ai-btn");
 const aiCorrectBtn = document.getElementById("en-ai-correct-btn");
 const aiCorrectError = document.getElementById("en-ai-correct-error");
 const aiCorrectLoading = document.getElementById("en-ai-correct-loading");
+
+const treeAiSourceTabs = document.getElementById("en-tree-ai-source-tabs");
+const treeSourceBaseBtn = document.getElementById("en-tree-source-base-btn");
+const treeSourceAiBtn = document.getElementById("en-tree-source-ai-btn");
+const treeAiCorrectBtn = document.getElementById("en-tree-ai-correct-btn");
+const treeAiCorrectError = document.getElementById("en-tree-ai-correct-error");
+const treeAiCorrectLoading = document.getElementById("en-tree-ai-correct-loading");
 const aiCorrectNote = document.getElementById("en-ai-correct-note");
 const aiCorrectNoteBadge = document.getElementById("en-ai-correct-note-badge");
 const aiCorrectNoteCount = document.getElementById("en-ai-correct-note-count");
@@ -194,6 +204,7 @@ logoutBtn.addEventListener("click", () => {
 // クリアボタンの処理
 if (clearBtn) {
   clearBtn.addEventListener("click", () => {
+    setTreeFullscreen(false);
     inputText.value = "";
     errorBox.classList.add("hidden");
     if (warningBox) warningBox.classList.add("hidden");
@@ -310,6 +321,40 @@ if (zoomResetBtn) {
 if (zoomFitBtn) {
   zoomFitBtn.addEventListener("click", () => fitTreeToContainer());
 }
+
+function setTreeFullscreen(open) {
+  const nextState = Boolean(open);
+  if (isTreeFullscreen === nextState) return;
+  isTreeFullscreen = nextState;
+
+  if (treeCard) {
+    treeCard.classList.toggle("is-fullscreen", isTreeFullscreen);
+  }
+  document.body.classList.toggle("tree-fullscreen-open", isTreeFullscreen);
+
+  if (treeFullscreenBtn) {
+    treeFullscreenBtn.classList.toggle("is-active", isTreeFullscreen);
+    treeFullscreenBtn.textContent = isTreeFullscreen ? "閉じる" : "全画面";
+    treeFullscreenBtn.title = isTreeFullscreen ? "全画面を閉じる" : "全画面表示";
+    treeFullscreenBtn.setAttribute("aria-pressed", String(isTreeFullscreen));
+  }
+
+  requestAnimationFrame(() => {
+    fitTreeToContainer();
+  });
+}
+
+if (treeFullscreenBtn) {
+  treeFullscreenBtn.addEventListener("click", () => {
+    setTreeFullscreen(!isTreeFullscreen);
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && isTreeFullscreen) {
+    setTreeFullscreen(false);
+  }
+});
 
 // 3.5. 構造ベース日本語訳（①チャンク別訳・②構造直訳・③自然な意訳）の処理
 function abortActiveTranslation() {
@@ -644,34 +689,61 @@ function abortActiveAiCorrection() {
 }
 
 function showAiCorrectError(msg) {
-  if (!aiCorrectError) return;
-  aiCorrectError.textContent = msg;
-  aiCorrectError.classList.remove("hidden");
+  [aiCorrectError, treeAiCorrectError].forEach((el) => {
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  });
 }
 
 function clearAiCorrectError() {
-  if (!aiCorrectError) return;
-  aiCorrectError.textContent = "";
-  aiCorrectError.classList.add("hidden");
+  [aiCorrectError, treeAiCorrectError].forEach((el) => {
+    if (!el) return;
+    el.textContent = "";
+    el.classList.add("hidden");
+  });
+}
+
+function setAiCorrectLoadingVisible(visible) {
+  [aiCorrectLoading, treeAiCorrectLoading].forEach((el) => {
+    if (!el) return;
+    el.classList.toggle("hidden", !visible);
+  });
+}
+
+function setAiCorrectControlsDisabled(disabled) {
+  [sourceBaseBtn, sourceAiBtn, treeSourceBaseBtn, treeSourceAiBtn].forEach((btn) => {
+    if (btn) btn.disabled = disabled;
+  });
+  [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
+    if (btn) btn.disabled = disabled;
+  });
 }
 
 function updateAiCorrectionUi() {
   const hasAi = Boolean(currentAiAnalysis);
   const isAiActive = hasAi && currentAnalysisSource === "ai";
 
-  if (aiSourceTabs) {
-    aiSourceTabs.classList.toggle("hidden", !hasAi);
-  }
-  if (sourceBaseBtn) {
-    sourceBaseBtn.classList.toggle("active", !isAiActive);
-    sourceBaseBtn.setAttribute("aria-pressed", String(!isAiActive));
-  }
-  if (sourceAiBtn) {
-    sourceAiBtn.classList.toggle("active", isAiActive);
-    sourceAiBtn.setAttribute("aria-pressed", String(isAiActive));
-  }
-  if (aiCorrectBtn && !aiCorrectAbortController) {
-    aiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIで構文補正";
+  [aiSourceTabs, treeAiSourceTabs].forEach((tabsEl) => {
+    if (tabsEl) tabsEl.classList.toggle("hidden", !hasAi);
+  });
+  [sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
+    if (!btn) return;
+    btn.classList.toggle("active", !isAiActive);
+    btn.setAttribute("aria-pressed", String(!isAiActive));
+  });
+  [sourceAiBtn, treeSourceAiBtn].forEach((btn) => {
+    if (!btn) return;
+    btn.classList.toggle("active", isAiActive);
+    btn.setAttribute("aria-pressed", String(isAiActive));
+  });
+  if (!aiCorrectAbortController) {
+    if (aiCorrectBtn) {
+      aiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIで構文補正";
+    }
+    if (treeAiCorrectBtn) {
+      treeAiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIでツリー補正";
+    }
   }
 
   if (aiCorrectNote) {
@@ -736,20 +808,19 @@ function resetAiCorrectionState() {
   currentAnalysisSource = "base";
   currentInterpretationKey = "tough";
   clearAiCorrectError();
-  if (aiCorrectLoading) aiCorrectLoading.classList.add("hidden");
-  if (aiSourceTabs) aiSourceTabs.classList.add("hidden");
+  setAiCorrectLoadingVisible(false);
+  [aiSourceTabs, treeAiSourceTabs].forEach((tabsEl) => {
+    if (tabsEl) tabsEl.classList.add("hidden");
+  });
   if (aiCorrectNote) aiCorrectNote.classList.add("hidden");
   if (aiCorrectNoteModel) {
     aiCorrectNoteModel.textContent = "";
     aiCorrectNoteModel.classList.remove("is-fallback");
     aiCorrectNoteModel.classList.add("hidden");
   }
-  if (sourceBaseBtn) sourceBaseBtn.disabled = false;
-  if (sourceAiBtn) sourceAiBtn.disabled = false;
-  if (aiCorrectBtn) {
-    aiCorrectBtn.disabled = false;
-    aiCorrectBtn.textContent = "AIで構文補正";
-  }
+  setAiCorrectControlsDisabled(false);
+  if (aiCorrectBtn) aiCorrectBtn.textContent = "AIで構文補正";
+  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AIでツリー補正";
 }
 
 function switchAnalysisSource(targetSource) {
@@ -764,108 +835,108 @@ function switchAnalysisSource(targetSource) {
   renderEnglishAnalysisView(targetData, currentInterpretationKey);
 }
 
-if (sourceBaseBtn) {
-  sourceBaseBtn.addEventListener("click", () => switchAnalysisSource("base"));
-}
-if (sourceAiBtn) {
-  sourceAiBtn.addEventListener("click", () => switchAnalysisSource("ai"));
-}
+[sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
+  if (btn) btn.addEventListener("click", () => switchAnalysisSource("base"));
+});
+[sourceAiBtn, treeSourceAiBtn].forEach((btn) => {
+  if (btn) btn.addEventListener("click", () => switchAnalysisSource("ai"));
+});
 
-if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", async () => {
-    if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
+async function runAiCorrection() {
+  if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
 
-    const token = sessionStorage.getItem("svocm_api_token");
-    if (!token) {
+  const token = sessionStorage.getItem("svocm_api_token");
+  if (!token) {
+    authModal.classList.remove("hidden");
+    return;
+  }
+
+  abortActiveAiCorrection();
+  const controller = new AbortController();
+  aiCorrectAbortController = controller;
+
+  const targetText = currentBaseAnalysis.text;
+  const modeToSend = currentInterpretationKey === "extraposed" ? "extraposed" : "tough";
+
+  clearAiCorrectError();
+  setAiCorrectLoadingVisible(true);
+  setAiCorrectControlsDisabled(true);
+  if (aiCorrectBtn) aiCorrectBtn.textContent = "補正中...";
+  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "補正中...";
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/analyze/english/ai-correct`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        text: targetText,
+        it_inf_mode: modeToSend
+      }),
+      signal: controller.signal
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      sessionStorage.removeItem("svocm_api_token");
       authModal.classList.remove("hidden");
+      throw new Error("パスワードが正しくありません。再度入力してください。");
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(
+        data.detail || `AI構文補正に失敗しました (Status: ${response.status})`
+      );
+    }
+
+    serverStatus.className = "status-badge online";
+    statusText.textContent = "サーバー準備完了";
+
+    if (!currentBaseAnalysis || currentBaseAnalysis.text !== targetText) {
       return;
     }
 
-    abortActiveAiCorrection();
-    const controller = new AbortController();
-    aiCorrectAbortController = controller;
-
-    const targetText = currentBaseAnalysis.text;
-    const modeToSend = currentInterpretationKey === "extraposed" ? "extraposed" : "tough";
-
-    clearAiCorrectError();
-    if (aiCorrectLoading) aiCorrectLoading.classList.remove("hidden");
-    aiCorrectBtn.disabled = true;
-    aiCorrectBtn.textContent = "補正中...";
-    if (sourceBaseBtn) sourceBaseBtn.disabled = true;
-    if (sourceAiBtn) sourceAiBtn.disabled = true;
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/analyze/english/ai-correct`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          text: targetText,
-          it_inf_mode: modeToSend
-        }),
-        signal: controller.signal
-      });
-
-      if (response.status === 401 || response.status === 403) {
-        sessionStorage.removeItem("svocm_api_token");
-        authModal.classList.remove("hidden");
-        throw new Error("パスワードが正しくありません。再度入力してください。");
-      }
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(
-          data.detail || `AI構文補正に失敗しました (Status: ${response.status})`
-        );
-      }
-
-      serverStatus.className = "status-badge online";
-      statusText.textContent = "サーバー準備完了";
-
-      if (!currentBaseAnalysis || currentBaseAnalysis.text !== targetText) {
-        return;
-      }
-
-      const aiCachePrefix = `${targetText}::ai::`;
-      for (const key of Array.from(translationCache.keys())) {
-        if (key.startsWith(aiCachePrefix)) {
-          translationCache.delete(key);
-        }
-      }
-
-      currentAiAnalysis = data;
-      currentAnalysisSource = "ai";
-      aiCorrectAbortController = null;
-      if (aiCorrectLoading) aiCorrectLoading.classList.add("hidden");
-      aiCorrectBtn.disabled = false;
-      if (sourceBaseBtn) sourceBaseBtn.disabled = false;
-      if (sourceAiBtn) sourceAiBtn.disabled = false;
-
-      updateAiCorrectionUi();
-      renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey);
-    } catch (err) {
-      if (err && err.name === "AbortError") {
-        return;
-      }
-      if (currentBaseAnalysis && currentBaseAnalysis.text === targetText) {
-        showAiCorrectError(
-          err.message || "AI構文補正に失敗しました。通信状況を確認して再度お試しください。"
-        );
-      }
-    } finally {
-      if (aiCorrectAbortController === controller) {
-        aiCorrectAbortController = null;
-        if (aiCorrectLoading) aiCorrectLoading.classList.add("hidden");
-        aiCorrectBtn.disabled = false;
-        if (sourceBaseBtn) sourceBaseBtn.disabled = false;
-        if (sourceAiBtn) sourceAiBtn.disabled = false;
-        updateAiCorrectionUi();
+    const aiCachePrefix = `${targetText}::ai::`;
+    for (const key of Array.from(translationCache.keys())) {
+      if (key.startsWith(aiCachePrefix)) {
+        translationCache.delete(key);
       }
     }
-  });
+
+    currentAiAnalysis = data;
+    currentAnalysisSource = "ai";
+    aiCorrectAbortController = null;
+    setAiCorrectLoadingVisible(false);
+    setAiCorrectControlsDisabled(false);
+
+    updateAiCorrectionUi();
+    renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return;
+    }
+    if (currentBaseAnalysis && currentBaseAnalysis.text === targetText) {
+      showAiCorrectError(
+        err.message || "AI構文補正に失敗しました。通信状況を確認して再度お試しください。"
+      );
+    }
+  } finally {
+    if (aiCorrectAbortController === controller) {
+      aiCorrectAbortController = null;
+      setAiCorrectLoadingVisible(false);
+      setAiCorrectControlsDisabled(false);
+      updateAiCorrectionUi();
+    }
+  }
+}
+
+if (aiCorrectBtn) {
+  aiCorrectBtn.addEventListener("click", runAiCorrection);
+}
+if (treeAiCorrectBtn) {
+  treeAiCorrectBtn.addEventListener("click", runAiCorrection);
 }
 
 // 4. 分析リクエストの送信
