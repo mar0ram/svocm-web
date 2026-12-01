@@ -537,11 +537,38 @@ details[open]>.collapsible-summary::after {
     word-break: break-word;
 }
 
+.api-model-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-base);
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.ai-correct-note-header .api-model-badge {
+    margin-left: auto;
+}
+
+.api-model-badge.is-fallback {
+    color: #92400e;
+    background: #fffbeb;
+    border-color: #fcd34d;
+}
+
 @media (max-width: 560px) {
     .ai-correct-actions {
         margin-left: 0;
         width: 100%;
         justify-content: flex-start;
+    }
+
+    .ai-correct-note-header .api-model-badge {
+        margin-left: 0;
     }
 
     .translation-block {

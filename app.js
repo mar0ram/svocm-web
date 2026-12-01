@@ -57,6 +57,7 @@ const enResult = document.getElementById("en-result");
 const interpretationTabs = document.getElementById("en-interpretation-tabs");
 
 const translationModeBadge = document.getElementById("en-translation-mode-badge");
+const translationModelBadge = document.getElementById("en-translation-model-badge");
 const translationToggleBtn = document.getElementById("en-translation-toggle-btn");
 const translateBtn = document.getElementById("en-translate-btn");
 const translationError = document.getElementById("en-translation-error");
@@ -79,6 +80,7 @@ const aiCorrectLoading = document.getElementById("en-ai-correct-loading");
 const aiCorrectNote = document.getElementById("en-ai-correct-note");
 const aiCorrectNoteBadge = document.getElementById("en-ai-correct-note-badge");
 const aiCorrectNoteCount = document.getElementById("en-ai-correct-note-count");
+const aiCorrectNoteModel = document.getElementById("en-ai-correct-note-model");
 const aiCorrectNoteText = document.getElementById("en-ai-correct-note-text");
 
 let currentBaseAnalysis = null;
@@ -395,6 +397,10 @@ function resetTranslationView() {
     translationModeBadge.textContent = "";
     translationModeBadge.classList.add("hidden");
   }
+  if (translationModelBadge) {
+    translationModelBadge.textContent = "";
+    translationModelBadge.classList.add("hidden");
+  }
   if (translateBtn) {
     translateBtn.disabled = false;
     translateBtn.textContent = "日本語訳を表示";
@@ -448,6 +454,17 @@ function renderTranslationResult(data) {
   translationNaturalEl.textContent = data.natural_translation || "";
   translationBody.classList.remove("hidden");
   setTranslationCollapsed(false);
+
+  if (translationModelBadge) {
+    const modelName = typeof data.model === "string" ? data.model.trim() : "";
+    if (modelName) {
+      translationModelBadge.textContent = modelName;
+      translationModelBadge.classList.remove("hidden");
+    } else {
+      translationModelBadge.textContent = "";
+      translationModelBadge.classList.add("hidden");
+    }
+  }
 
   if (translationToggleBtn) {
     translationToggleBtn.classList.remove("hidden");
@@ -506,6 +523,10 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   if (translationBody) translationBody.classList.add("hidden");
   setTranslationCollapsed(false);
   if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
+  if (translationModelBadge) {
+    translationModelBadge.textContent = "";
+    translationModelBadge.classList.add("hidden");
+  }
   if (translationChunksEl) translationChunksEl.innerHTML = "";
   if (translationLiteralEl) translationLiteralEl.textContent = "";
   if (translationNaturalEl) translationNaturalEl.textContent = "";
@@ -544,6 +565,10 @@ if (translateBtn) {
     if (translationBody) translationBody.classList.add("hidden");
     setTranslationCollapsed(false);
     if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
+    if (translationModelBadge) {
+      translationModelBadge.textContent = "";
+      translationModelBadge.classList.add("hidden");
+    }
     if (translationLoading) translationLoading.classList.remove("hidden");
     translateBtn.disabled = true;
     translateBtn.textContent = "翻訳中...";
@@ -664,12 +689,32 @@ function updateAiCorrectionUi() {
       if (aiCorrectNoteCount) {
         aiCorrectNoteCount.textContent = changed ? `${count}箇所を補正` : "修正なし";
       }
+      if (aiCorrectNoteModel) {
+        const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
+        const fallbackUsed = Boolean(aiInfo.fallback_used);
+        if (modelName) {
+          aiCorrectNoteModel.textContent = fallbackUsed
+            ? `${modelName}（上限のため自動切替）`
+            : modelName;
+          aiCorrectNoteModel.classList.toggle("is-fallback", fallbackUsed);
+          aiCorrectNoteModel.classList.remove("hidden");
+        } else {
+          aiCorrectNoteModel.textContent = "";
+          aiCorrectNoteModel.classList.remove("is-fallback");
+          aiCorrectNoteModel.classList.add("hidden");
+        }
+      }
       if (aiCorrectNoteText) {
         aiCorrectNoteText.textContent = aiInfo.summary || "";
       }
       aiCorrectNote.classList.remove("hidden");
     } else {
       aiCorrectNote.classList.add("hidden");
+      if (aiCorrectNoteModel) {
+        aiCorrectNoteModel.textContent = "";
+        aiCorrectNoteModel.classList.remove("is-fallback");
+        aiCorrectNoteModel.classList.add("hidden");
+      }
     }
   }
 }
@@ -684,6 +729,11 @@ function resetAiCorrectionState() {
   if (aiCorrectLoading) aiCorrectLoading.classList.add("hidden");
   if (aiSourceTabs) aiSourceTabs.classList.add("hidden");
   if (aiCorrectNote) aiCorrectNote.classList.add("hidden");
+  if (aiCorrectNoteModel) {
+    aiCorrectNoteModel.textContent = "";
+    aiCorrectNoteModel.classList.remove("is-fallback");
+    aiCorrectNoteModel.classList.add("hidden");
+  }
   if (sourceBaseBtn) sourceBaseBtn.disabled = false;
   if (sourceAiBtn) sourceAiBtn.disabled = false;
   if (aiCorrectBtn) {
