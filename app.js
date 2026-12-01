@@ -832,7 +832,9 @@ function switchAnalysisSource(targetSource) {
   currentAnalysisSource = targetSource;
   updateAiCorrectionUi();
   const targetData = targetSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
-  renderEnglishAnalysisView(targetData, currentInterpretationKey);
+  renderEnglishAnalysisView(targetData, currentInterpretationKey, {
+    preserveViewState: true
+  });
 }
 
 [sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
@@ -912,7 +914,9 @@ async function runAiCorrection() {
     setAiCorrectControlsDisabled(false);
 
     updateAiCorrectionUi();
-    renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey);
+    renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey, {
+      preserveViewState: true
+    });
   } catch (err) {
     if (err && err.name === "AbortError") {
       return;
@@ -1015,8 +1019,74 @@ analyzeBtn.addEventListener("click", async () => {
   }
 });
 
+function captureExpandedChunkStates(chunksContainer) {
+  if (!chunksContainer) return [];
+  const states = [];
+  chunksContainer.querySelectorAll(".chunk-nested").forEach((box) => {
+    const subContainer = box.querySelector(":scope > .sub-chunks-container");
+    if (!subContainer || subContainer.classList.contains("hidden")) return;
+    const startVal = Number(box.dataset.chunkStart);
+    const endVal = Number(box.dataset.chunkEnd);
+    const textEl = box.querySelector(":scope > .chunk-nested-header .chunk-text");
+    states.push({
+      start: Number.isFinite(startVal) ? startVal : null,
+      end: Number.isFinite(endVal) ? endVal : null,
+      text: textEl ? textEl.textContent.trim() : ""
+    });
+  });
+  return states;
+}
+
+function restoreExpandedChunkStates(chunksContainer, expandedStates) {
+  if (!chunksContainer || !Array.isArray(expandedStates) || expandedStates.length === 0) {
+    return;
+  }
+  chunksContainer.querySelectorAll(".chunk-nested").forEach((box) => {
+    const startVal = Number(box.dataset.chunkStart);
+    const endVal = Number(box.dataset.chunkEnd);
+    const hasRange = Number.isFinite(startVal) && Number.isFinite(endVal);
+    const textEl = box.querySelector(":scope > .chunk-nested-header .chunk-text");
+    const boxText = textEl ? textEl.textContent.trim() : "";
+
+    const matched = expandedStates.some((st) => {
+      if (st.text && boxText && st.text === boxText) return true;
+      if (hasRange && st.start !== null && st.end !== null) {
+        const overlapStart = Math.max(startVal, st.start);
+        const overlapEnd = Math.min(endVal, st.end);
+        if (overlapStart <= overlapEnd) {
+          const overlapLen = overlapEnd - overlapStart + 1;
+          const minSpanLen = Math.min(endVal - startVal + 1, st.end - st.start + 1);
+          return overlapLen / minSpanLen >= 0.5;
+        }
+      }
+      return false;
+    });
+
+    if (matched) {
+      const subContainer = box.querySelector(":scope > .sub-chunks-container");
+      const toggleBtn = box.querySelector(":scope > .chunk-nested-header .chunk-toggle-btn");
+      if (subContainer) subContainer.classList.remove("hidden");
+      if (toggleBtn) {
+        toggleBtn.textContent = "閉じる ▲";
+        toggleBtn.setAttribute("aria-expanded", "true");
+      }
+    }
+  });
+}
+
 // 5. 英文分析結果の描画（単一解釈の描画と、両義ケースのタブ切り替え）
-function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "") {
+function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "", options = {}) {
+  const preserveViewState = Boolean(options && options.preserveViewState);
+  const chunksContainer = document.getElementById("en-chunks");
+  const treeContainer = document.getElementById("en-tree");
+
+  const savedExpandedChunks = preserveViewState
+    ? captureExpandedChunkStates(chunksContainer)
+    : [];
+  const savedTreeZoom = currentTreeZoom;
+  const savedScrollLeft = preserveViewState && treeContainer ? treeContainer.scrollLeft : 0;
+  const savedScrollTop = preserveViewState && treeContainer ? treeContainer.scrollTop : 0;
+
   const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
   const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
 
@@ -1027,7 +1097,10 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
 
   // チャンクの描画（並列動詞句・並列句も入れ子構造に変換し、本文の核となるSVOC以外は階層ごとのグレーで表示）
   const displayChunks = buildDisplayChunksHierarchy(clonedChunks, clonedTokens, true);
-  renderChunks(document.getElementById("en-chunks"), displayChunks);
+  renderChunks(chunksContainer, displayChunks);
+  if (preserveViewState) {
+    restoreExpandedChunkStates(chunksContainer, savedExpandedChunks);
+  }
 
   // 日本語訳エリアを現在の解釈・チャンク構造へ連動（キャッシュ済みなら即表示）
   prepareTranslationForInterpretation(viewData, fullText, displayChunks, interpretationLabel);
@@ -1041,18 +1114,24 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
   // トークン一覧テーブルの描画
   renderTokensTable(document.getElementById("en-tokens-body"), clonedTokens);
 
-  // ③ 結果セクションを表示状態にしてから統語ツリーを描画し、全体が範囲にちょうど収まる倍率を初期適用する
+  // ③ 結果セクションを表示状態にしてから統語ツリーを描画し、通常時は全体フィット・切替時は倍率とスクロール位置を維持する
   enResult.classList.remove("hidden");
 
-  const treeContainer = document.getElementById("en-tree");
   const treeResult = buildHierarchicalTreeSvg(clonedTokens, clonedChunks);
   treeContainer.innerHTML = treeResult.svg;
   baseTreeWidth = treeResult.width;
   baseTreeHeight = treeResult.height;
-  fitTreeToContainer();
+
+  if (preserveViewState) {
+    applyTreeZoom(savedTreeZoom);
+    treeContainer.scrollLeft = savedScrollLeft;
+    treeContainer.scrollTop = savedScrollTop;
+  } else {
+    fitTreeToContainer();
+  }
 }
 
-function renderEnglishAnalysisView(data, preferredKey = null) {
+function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
   const interpretations = Array.isArray(data.interpretations) ? data.interpretations : [];
 
   if (interpretationTabs) {
@@ -1085,7 +1164,9 @@ function renderEnglishAnalysisView(data, preferredKey = null) {
             b.setAttribute("aria-pressed", String(isActive));
           });
           currentInterpretationKey = item.key || "tough";
-          renderEnglishInterpretation(item, data.text, interpLabel);
+          renderEnglishInterpretation(item, data.text, interpLabel, {
+            preserveViewState: true
+          });
         });
         btnGroup.appendChild(btn);
       });
@@ -1095,14 +1176,14 @@ function renderEnglishAnalysisView(data, preferredKey = null) {
       const initialItem = interpretations[initialIdx];
       currentInterpretationKey = initialItem.key || "tough";
       const initialLabel = initialItem.label || initialItem.key || `解釈${initialIdx + 1}`;
-      renderEnglishInterpretation(initialItem, data.text, initialLabel);
+      renderEnglishInterpretation(initialItem, data.text, initialLabel, options);
       return;
     }
     interpretationTabs.classList.add("hidden");
   }
 
   currentInterpretationKey = "tough";
-  renderEnglishInterpretation(data, data.text, "");
+  renderEnglishInterpretation(data, data.text, "", options);
 }
 
 function renderEnglishResult(data) {

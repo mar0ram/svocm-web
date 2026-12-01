@@ -241,6 +241,8 @@ export function createChunkElement(chunk, coordGrayMap = null) {
 
     if (hasSubs) {
         div.className = `chunk-box chunk-nested ${boxRoleClass}${shadeClass}${borderSuffix}`;
+        if (chunk.start !== undefined) div.dataset.chunkStart = String(chunk.start);
+        if (chunk.end !== undefined) div.dataset.chunkEnd = String(chunk.end);
         const isAdnominal = hasAdnominalModifierSubChunk(chunk);
         const headerRoleLabel = getChunkDisplayRoleText(
             chunk,
