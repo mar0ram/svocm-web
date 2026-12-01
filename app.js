@@ -692,9 +692,19 @@ function updateAiCorrectionUi() {
       if (aiCorrectNoteModel) {
         const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
         const fallbackUsed = Boolean(aiInfo.fallback_used);
+        const fallbackReason =
+          typeof aiInfo.fallback_reason === "string" ? aiInfo.fallback_reason.trim() : "";
         if (modelName) {
+          let fallbackLabel = "自動切替";
+          if (fallbackReason === "rate_limit") {
+            fallbackLabel = "上限のため自動切替";
+          } else if (fallbackReason === "overload") {
+            fallbackLabel = "混雑のため自動切替";
+          } else if (fallbackReason === "timeout") {
+            fallbackLabel = "応答遅延のため自動切替";
+          }
           aiCorrectNoteModel.textContent = fallbackUsed
-            ? `${modelName}（上限のため自動切替）`
+            ? `${modelName}（${fallbackLabel}）`
             : modelName;
           aiCorrectNoteModel.classList.toggle("is-fallback", fallbackUsed);
           aiCorrectNoteModel.classList.remove("hidden");
