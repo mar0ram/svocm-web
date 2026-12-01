@@ -69,8 +69,32 @@
     <div id="en-result" class="result-section hidden">
       <div class="card">
         <div class="pattern-header">
-          <span class="label">判定文型</span>
-          <span id="en-pattern" class="pattern-badge"></span>
+          <div class="pattern-header-main">
+            <span class="label">判定文型</span>
+            <span id="en-pattern" class="pattern-badge"></span>
+          </div>
+          <div class="ai-correct-actions">
+            <div id="en-ai-source-tabs" class="ai-source-tabs hidden" role="group" aria-label="解析結果の切り替え">
+              <button id="en-source-base-btn" class="ai-source-btn active" type="button" data-source="base">通常解析</button>
+              <button id="en-source-ai-btn" class="ai-source-btn" type="button" data-source="ai">AI補正</button>
+            </div>
+            <button id="en-ai-correct-btn" class="secondary-btn ai-correct-trigger-btn" type="button">AIで構文補正</button>
+          </div>
+        </div>
+
+        <div id="en-ai-correct-error" class="error-box ai-correct-error-box hidden"></div>
+
+        <div id="en-ai-correct-loading" class="ai-correct-loading hidden" role="status" aria-live="polite">
+          <div class="spinner ai-correct-spinner"></div>
+          <p>AIが構文構造を確認・補正しています...</p>
+        </div>
+
+        <div id="en-ai-correct-note" class="ai-correct-note hidden" role="status" aria-live="polite">
+          <div class="ai-correct-note-header">
+            <span id="en-ai-correct-note-badge" class="ai-correct-note-badge">AI補正メモ</span>
+            <span id="en-ai-correct-note-count" class="ai-correct-note-count"></span>
+          </div>
+          <p id="en-ai-correct-note-text" class="ai-correct-note-text"></p>
         </div>
 
         <div id="en-interpretation-tabs" class="interpretation-tabs hidden"></div>
