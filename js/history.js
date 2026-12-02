@@ -51,18 +51,52 @@ function saveSearchHistory(items) {
   }
 }
 
+function sanitizeTranslationTokenIds(rawIds) {
+  if (!Array.isArray(rawIds)) return [];
+  const seen = new Set();
+  const out = [];
+  rawIds.forEach((val) => {
+    if (Number.isInteger(val) && val >= 0 && !seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  });
+  out.sort((a, b) => a - b);
+  return out;
+}
+
+function sanitizeTranslationChunkList(rawList, isTop = true, depth = 0) {
+  if (!Array.isArray(rawList) || depth > 4) return [];
+  const result = [];
+  rawList.forEach((item, idx) => {
+    if (!item || typeof item !== "object") return;
+    const entry = {
+      role: typeof item.role === "string" ? item.role : "M",
+      english: typeof item.english === "string" ? item.english : "",
+      japanese: typeof item.japanese === "string" ? item.japanese : ""
+    };
+    if (isTop) {
+      entry.index = typeof item.index === "number" ? item.index : idx;
+    }
+    if (Number.isInteger(item.id) && item.id >= 0) {
+      entry.id = item.id;
+    }
+    const tokenIds = sanitizeTranslationTokenIds(item.token_ids);
+    if (tokenIds.length > 0) {
+      entry.token_ids = tokenIds;
+    }
+    const subChunks = sanitizeTranslationChunkList(item.sub_chunks, false, depth + 1);
+    if (subChunks.length > 0) {
+      entry.sub_chunks = subChunks;
+    }
+    result.push(entry);
+  });
+  return result;
+}
+
 function sanitizeTranslationPayload(data) {
   if (!data || typeof data !== "object") return null;
-  const chunkTranslations = Array.isArray(data.chunk_translations)
-    ? data.chunk_translations
-        .filter((item) => item && typeof item === "object")
-        .map((item, idx) => ({
-          index: typeof item.index === "number" ? item.index : idx,
-          role: typeof item.role === "string" ? item.role : "M",
-          english: typeof item.english === "string" ? item.english : "",
-          japanese: typeof item.japanese === "string" ? item.japanese : ""
-        }))
-    : [];
+  const chunkTranslations = sanitizeTranslationChunkList(data.chunk_translations, true, 0);
   const literal = typeof data.literal_translation === "string" ? data.literal_translation : "";
   const natural = typeof data.natural_translation === "string" ? data.natural_translation : "";
   if (!literal && !natural && chunkTranslations.length === 0) return null;

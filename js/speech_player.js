@@ -15,11 +15,10 @@ function loadSpeechSettings() {
         const raw = localStorage.getItem(SPEECH_SETTINGS_KEY);
         if (!raw) return { ...DEFAULT_SETTINGS };
         const parsed = JSON.parse(raw);
-        const mode = parsed.mode === "full" ? "full" : "chunk";
         const rateNum = Number(parsed.rate);
         const pauseNum = Number(parsed.pauseMs);
         return {
-            mode,
+            mode: "chunk",
             rate: Number.isFinite(rateNum) && rateNum >= 0.5 && rateNum <= 2.0 ? rateNum : 1.0,
             pauseMs: Number.isFinite(pauseNum) && pauseNum >= 0 && pauseNum <= 3000 ? pauseNum : 700,
             voiceURI: typeof parsed.voiceURI === "string" ? parsed.voiceURI : "",
@@ -32,7 +31,15 @@ function loadSpeechSettings() {
 
 function saveSpeechSettings(settings) {
     try {
-        localStorage.setItem(SPEECH_SETTINGS_KEY, JSON.stringify(settings));
+        localStorage.setItem(
+            SPEECH_SETTINGS_KEY,
+            JSON.stringify({
+                rate: settings.rate,
+                pauseMs: settings.pauseMs,
+                voiceURI: settings.voiceURI,
+                loop: settings.loop
+            })
+        );
     } catch (_) { }
 }
 
@@ -94,6 +101,7 @@ export function initSpeechPlayer(options = {}) {
         loopCheckbox,
         statusEl,
         onActiveChunkChange,
+        onWordProgress,
         onPlayStateChange,
         onPanelOpenChange
     } = options;
@@ -116,18 +124,27 @@ export function initSpeechPlayer(options = {}) {
     });
 
     let fullText = "";
+    let fullWords = [];
     let chunks = [];
     let englishVoices = [];
     let isPanelOpen = false;
     let isPlaying = false;
     let sessionId = 0;
     let pauseTimerId = null;
+    let fallbackWordTimerId = null;
     let currentUtterance = null;
     let activeChunkIndex = -1;
+    const completedTokenIds = new Set();
 
     function notifyActiveChunk(chunk) {
         if (typeof onActiveChunkChange === "function") {
             onActiveChunkChange(chunk || null);
+        }
+    }
+
+    function notifyWordProgress(progress) {
+        if (typeof onWordProgress === "function") {
+            onWordProgress(progress || null);
         }
     }
 
@@ -148,6 +165,100 @@ export function initSpeechPlayer(options = {}) {
             clearTimeout(pauseTimerId);
             pauseTimerId = null;
         }
+    }
+
+    function clearFallbackWordTimer() {
+        if (fallbackWordTimerId !== null) {
+            clearTimeout(fallbackWordTimerId);
+            fallbackWordTimerId = null;
+        }
+    }
+
+    function findWordIndexForCharIndex(words, charIndex) {
+        if (!Array.isArray(words) || words.length === 0) return -1;
+        if (!Number.isFinite(charIndex) || charIndex < 0) return 0;
+        for (let i = 0; i < words.length; i++) {
+            if (charIndex >= words[i].charStart && charIndex < words[i].charEnd) {
+                return i;
+            }
+        }
+        for (let i = words.length - 1; i >= 0; i--) {
+            if (words[i].charStart <= charIndex) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    function estimateWordDurationMs(wordText, rate) {
+        const clean = String(wordText || "").trim();
+        const charLen = Math.max(1, clean.length);
+        const baseMs = 155 + charLen * 48;
+        const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1.0;
+        return Math.max(120, Math.round(baseMs / safeRate));
+    }
+
+    function emitWordProgress(activeTokenId, currentSpokenIds, chunkObj, mode) {
+        const spokenSet = new Set(completedTokenIds);
+        if (Array.isArray(currentSpokenIds)) {
+            currentSpokenIds.forEach((id) => spokenSet.add(id));
+        }
+        notifyWordProgress({
+            activeTokenId: Number.isInteger(activeTokenId) ? activeTokenId : null,
+            spokenTokenIds: Array.from(spokenSet),
+            chunk: chunkObj || null,
+            mode
+        });
+    }
+
+    function attachKaraokeTracking(utter, words, chunkObj, mode, activeSession) {
+        if (!Array.isArray(words) || words.length === 0) return;
+
+        let boundaryReceived = false;
+        let currentWordIdx = -1;
+
+        function setWordAt(idx) {
+            if (activeSession !== sessionId) return;
+            if (idx < 0 || idx >= words.length) return;
+            if (idx < currentWordIdx) return;
+            currentWordIdx = idx;
+            const spokenInUtter = words.slice(0, idx).map((w) => w.id);
+            emitWordProgress(words[idx].id, spokenInUtter, chunkObj, mode);
+        }
+
+        function scheduleFallbackStep(nextIdx) {
+            clearFallbackWordTimer();
+            if (boundaryReceived || activeSession !== sessionId) return;
+            if (nextIdx >= words.length) return;
+            const prevWordText = words[nextIdx - 1] ? words[nextIdx - 1].text : "";
+            const delay = estimateWordDurationMs(prevWordText, settings.rate);
+            fallbackWordTimerId = setTimeout(() => {
+                fallbackWordTimerId = null;
+                if (boundaryReceived || activeSession !== sessionId) return;
+                setWordAt(nextIdx);
+                scheduleFallbackStep(nextIdx + 1);
+            }, delay);
+        }
+
+        utter.onstart = () => {
+            if (activeSession !== sessionId || boundaryReceived) return;
+            setWordAt(0);
+            if (words.length > 1) {
+                scheduleFallbackStep(1);
+            }
+        };
+
+        utter.onboundary = (event) => {
+            if (activeSession !== sessionId) return;
+            if (event && event.name && event.name !== "word") return;
+            boundaryReceived = true;
+            clearFallbackWordTimer();
+            const charIdx = event && typeof event.charIndex === "number" ? event.charIndex : 0;
+            const matchedIdx = findWordIndexForCharIndex(words, charIdx);
+            if (matchedIdx >= 0) {
+                setWordAt(matchedIdx);
+            }
+        };
     }
 
     function updateStatus(message) {
@@ -259,11 +370,14 @@ export function initSpeechPlayer(options = {}) {
 
     function finishPlayback(statusMessage = "待機中") {
         clearPauseTimer();
+        clearFallbackWordTimer();
+        completedTokenIds.clear();
         currentUtterance = null;
         activeChunkIndex = -1;
         const wasPlaying = isPlaying;
         isPlaying = false;
         notifyActiveChunk(null);
+        notifyWordProgress(null);
         updateControlsUi();
         updateStatus(statusMessage);
         if (wasPlaying) {
@@ -274,6 +388,8 @@ export function initSpeechPlayer(options = {}) {
     function stop(optionsStop = {}) {
         sessionId += 1;
         clearPauseTimer();
+        clearFallbackWordTimer();
+        completedTokenIds.clear();
         currentUtterance = null;
         activeChunkIndex = -1;
 
@@ -286,6 +402,7 @@ export function initSpeechPlayer(options = {}) {
         const wasPlaying = isPlaying;
         isPlaying = false;
         notifyActiveChunk(null);
+        notifyWordProgress(null);
         updateControlsUi();
         if (!optionsStop.silent) {
             updateStatus(isSupported ? "待機中" : "このブラウザは音声読み上げに対応していません");
@@ -315,7 +432,10 @@ export function initSpeechPlayer(options = {}) {
 
         if (index >= chunks.length) {
             if (settings.loop && chunks.length > 0) {
+                clearFallbackWordTimer();
+                completedTokenIds.clear();
                 notifyActiveChunk(null);
+                notifyWordProgress(null);
                 const loopDelay = Math.max(400, settings.pauseMs);
                 updateStatus("先頭から繰り返します...");
                 pauseTimerId = setTimeout(() => {
@@ -336,14 +456,23 @@ export function initSpeechPlayer(options = {}) {
 
         const utter = createUtterance(chunk.text);
         currentUtterance = utter;
+        attachKaraokeTracking(utter, chunk.words, chunk, "chunk", activeSession);
 
         utter.onend = () => {
             if (activeSession !== sessionId) return;
+            clearFallbackWordTimer();
             currentUtterance = null;
+            if (Array.isArray(chunk.words)) {
+                chunk.words.forEach((w) => completedTokenIds.add(w.id));
+            } else if (Array.isArray(chunk.tokenIds)) {
+                chunk.tokenIds.forEach((id) => completedTokenIds.add(id));
+            }
             const nextIndex = index + 1;
             if (nextIndex >= chunks.length) {
                 if (settings.loop) {
+                    completedTokenIds.clear();
                     notifyActiveChunk(null);
+                    notifyWordProgress(null);
                     const loopDelay = Math.max(500, settings.pauseMs);
                     updateStatus("先頭から繰り返します...");
                     pauseTimerId = setTimeout(() => {
@@ -358,6 +487,7 @@ export function initSpeechPlayer(options = {}) {
             }
 
             if (settings.pauseMs > 0) {
+                emitWordProgress(null, [], chunk, "chunk");
                 updateStatus(`ポーズ中（次: ${nextIndex + 1} / ${chunks.length}）`);
                 pauseTimerId = setTimeout(() => {
                     pauseTimerId = null;
@@ -371,6 +501,7 @@ export function initSpeechPlayer(options = {}) {
 
         utter.onerror = (event) => {
             if (activeSession !== sessionId) return;
+            clearFallbackWordTimer();
             currentUtterance = null;
             const errCode = event && event.error ? String(event.error) : "";
             if (errCode === "canceled" || errCode === "interrupted") {
@@ -388,22 +519,27 @@ export function initSpeechPlayer(options = {}) {
 
     function speakFullText(activeSession) {
         if (!synth || activeSession !== sessionId) return;
-        const text = normalizeSpeakableText(fullText);
+        const text = fullWords.length > 0 ? fullText : normalizeSpeakableText(fullText);
         if (!hasSpeakableChars(text)) {
             finishPlayback("読み上げ対象の英文がありません");
             return;
         }
 
+        completedTokenIds.clear();
         notifyActiveChunk(null);
         updateStatus("全文を再生中");
 
         const utter = createUtterance(text);
         currentUtterance = utter;
+        attachKaraokeTracking(utter, fullWords, null, "full", activeSession);
 
         utter.onend = () => {
             if (activeSession !== sessionId) return;
+            clearFallbackWordTimer();
             currentUtterance = null;
             if (settings.loop) {
+                completedTokenIds.clear();
+                notifyWordProgress(null);
                 updateStatus("先頭から繰り返します...");
                 pauseTimerId = setTimeout(() => {
                     pauseTimerId = null;
@@ -417,6 +553,7 @@ export function initSpeechPlayer(options = {}) {
 
         utter.onerror = (event) => {
             if (activeSession !== sessionId) return;
+            clearFallbackWordTimer();
             currentUtterance = null;
             const errCode = event && event.error ? String(event.error) : "";
             if (errCode === "canceled" || errCode === "interrupted") {
@@ -445,6 +582,9 @@ export function initSpeechPlayer(options = {}) {
         sessionId += 1;
         const activeSession = sessionId;
         clearPauseTimer();
+        clearFallbackWordTimer();
+        completedTokenIds.clear();
+        notifyWordProgress(null);
         currentUtterance = null;
 
         if (synth.speaking || synth.pending) {
@@ -487,16 +627,46 @@ export function initSpeechPlayer(options = {}) {
         }
     }
 
-    function setContent(nextFullText, nextChunks = []) {
+    function setMode(nextMode, modeOptions = {}) {
+        const normalized = nextMode === "full" ? "full" : "chunk";
+        if (settings.mode === normalized) return;
+        const wasPlaying = isPlaying;
+        settings.mode = normalized;
+        saveSpeechSettings(settings);
+        updateControlsUi();
+        if (isPanelOpen) {
+            modeTabPill.sync({ animate: Boolean(modeOptions && modeOptions.animate) });
+        }
+        if (wasPlaying && !(modeOptions && modeOptions.silent)) {
+            startPlayback();
+        }
+    }
+
+    function setContent(nextFullText, nextChunks = [], nextFullWords = []) {
         stop({ silent: true });
-        fullText = normalizeSpeakableText(nextFullText);
+        fullWords = Array.isArray(nextFullWords) ? nextFullWords : [];
+        fullText =
+            fullWords.length > 0
+                ? String(nextFullText || "")
+                : normalizeSpeakableText(nextFullText);
         chunks = Array.isArray(nextChunks)
             ? nextChunks
-                .map((item, idx) => ({
-                    index: Number.isInteger(item.index) ? item.index : idx,
-                    text: normalizeSpeakableText(item.text),
-                    tokenIds: Array.isArray(item.tokenIds) ? item.tokenIds : []
-                }))
+                .map((item, idx) => {
+                    const words = Array.isArray(item.words) ? item.words : [];
+                    const text =
+                        words.length > 0
+                            ? String(item.text || "")
+                            : normalizeSpeakableText(item.text);
+                    return {
+                        index: Number.isInteger(item.index) ? item.index : idx,
+                        text,
+                        tokenIds: Array.isArray(item.tokenIds) ? item.tokenIds : [],
+                        topChunkIndices: Array.isArray(item.topChunkIndices)
+                            ? item.topChunkIndices
+                            : [],
+                        words
+                    };
+                })
                 .filter((item) => hasSpeakableChars(item.text))
             : [];
 
@@ -548,29 +718,13 @@ export function initSpeechPlayer(options = {}) {
 
     if (modeChunkBtn) {
         modeChunkBtn.addEventListener("click", () => {
-            if (settings.mode === "chunk") return;
-            const wasPlaying = isPlaying;
-            settings.mode = "chunk";
-            saveSpeechSettings(settings);
-            updateControlsUi();
-            modeTabPill.sync({ animate: true });
-            if (wasPlaying) {
-                startPlayback();
-            }
+            setMode("chunk", { animate: true });
         });
     }
 
     if (modeFullBtn) {
         modeFullBtn.addEventListener("click", () => {
-            if (settings.mode === "full") return;
-            const wasPlaying = isPlaying;
-            settings.mode = "full";
-            saveSpeechSettings(settings);
-            updateControlsUi();
-            modeTabPill.sync({ animate: true });
-            if (wasPlaying) {
-                startPlayback();
-            }
+            setMode("full", { animate: true });
         });
     }
 
@@ -633,6 +787,7 @@ export function initSpeechPlayer(options = {}) {
     return {
         setContent,
         stop,
+        setMode,
         setPanelOpen,
         isPanelOpen: () => isPanelOpen,
         syncModeTabPill: (animate = false) => modeTabPill.sync({ animate }),

@@ -103,6 +103,31 @@
         </div>
       </div>
 
+      <!-- 複数文（パラグラフ）の1文ずつ切替ナビゲーション -->
+      <div id="paragraph-nav-bar" class="card paragraph-nav-bar hidden" role="region" aria-label="複数文の切り替えナビゲーション">
+        <div class="paragraph-nav-header">
+          <div class="paragraph-nav-title-group">
+            <span class="paragraph-nav-title">パラグラフ精読</span>
+            <span id="paragraph-position-badge" class="paragraph-position-badge">1 / 1 文目</span>
+            <span id="paragraph-loading-badge" class="paragraph-loading-badge hidden" role="status" aria-live="polite">解析中...</span>
+          </div>
+          <div class="paragraph-nav-actions">
+            <button id="paragraph-preview-toggle-btn" class="secondary-btn paragraph-nav-btn" type="button" aria-expanded="false" aria-controls="paragraph-preview-box">全文プレビュー ▼</button>
+            <button id="paragraph-prev-btn" class="secondary-btn paragraph-nav-btn" type="button" disabled>← 前の文</button>
+            <button id="paragraph-next-btn" class="secondary-btn paragraph-nav-btn" type="button">次の文 →</button>
+          </div>
+        </div>
+
+        <div class="paragraph-tabs-scroll">
+          <div id="paragraph-sentence-tabs" class="paragraph-sentence-tabs" role="tablist" aria-label="文の選択"></div>
+        </div>
+
+        <div id="paragraph-preview-box" class="paragraph-preview-box hidden">
+          <p class="paragraph-preview-hint">クリックした文へ直接切り替えられます</p>
+          <div id="paragraph-preview-content" class="paragraph-preview-content"></div>
+        </div>
+      </div>
+
       <div id="print-page-chunks" class="print-page-sheet print-page-portrait" data-print-page-label="チャンク構造（A4縦・1ページ）">
       <div class="print-fit-stage">
       <div class="print-fit-inner">

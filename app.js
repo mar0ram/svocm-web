@@ -5,7 +5,12 @@ import {
 } from "./js/spelling.js";
 import {
   annotateSpecialRolesAndRelatives,
-  buildDisplayChunksHierarchy
+  buildDisplayChunksHierarchy,
+  getChunkDisplayRoleText,
+  hasAdnominalModifierSubChunk,
+  isAdnominalHeadSubChunk,
+  isCoordContainerRole,
+  joinChunkSpanText
 } from "./js/chunk_logic.js";
 import {
   renderChunks,
@@ -22,6 +27,8 @@ import {
 import { initOcrModal } from "./js/ocr_modal.js";
 import { initSpeechPlayer } from "./js/speech_player.js";
 import { createSlidingTabPill } from "./js/tab_pill.js";
+import { splitEnglishParagraphs } from "./js/sentence_splitter.js";
+import { buildProsodyChunks } from "./js/prosody_chunker.js";
 
 // ★ここにRenderで発行されたURLを設定してください（末尾の / は不要）
 const API_BASE_URL = "https://svocm-api.onrender.com";
@@ -72,6 +79,16 @@ const printPageTranslation = document.getElementById("print-page-translation");
 const printPageTree = document.getElementById("print-page-tree");
 const printPageExtra = document.getElementById("print-page-extra");
 
+const paragraphNavBar = document.getElementById("paragraph-nav-bar");
+const paragraphPositionBadge = document.getElementById("paragraph-position-badge");
+const paragraphLoadingBadge = document.getElementById("paragraph-loading-badge");
+const paragraphPreviewToggleBtn = document.getElementById("paragraph-preview-toggle-btn");
+const paragraphPrevBtn = document.getElementById("paragraph-prev-btn");
+const paragraphNextBtn = document.getElementById("paragraph-next-btn");
+const paragraphSentenceTabs = document.getElementById("paragraph-sentence-tabs");
+const paragraphPreviewBox = document.getElementById("paragraph-preview-box");
+const paragraphPreviewContent = document.getElementById("paragraph-preview-content");
+
 const studyModeBtn = document.getElementById("study-mode-btn");
 const studyModeBar = document.getElementById("study-mode-bar");
 const studyStepButtonsWrap = studyModeBar
@@ -112,6 +129,7 @@ let directPrintSnapshot = null;
 let isPreparedForPrint = false;
 let currentRenderedText = "";
 let currentRenderedInterpretationLabel = "";
+let currentRenderedTokens = [];
 
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
@@ -123,6 +141,20 @@ const studyStepTabPill = createSlidingTabPill(studyStepButtonsWrap, {
 
 let speechPlayer = null;
 let activeSpeechChunk = null;
+let activeSpeechWordProgress = null;
+
+const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
+  buttonSelector: ".paragraph-tab-btn",
+  activeClass: "active"
+});
+let paragraphSentences = [];
+let paragraphBlocks = [];
+let currentParagraphIndex = 0;
+let loadedParagraphIndex = -1;
+let paragraphSessionId = 0;
+let isParagraphPreviewOpen = false;
+let paragraphAnalyzeAbortController = null;
+const paragraphAnalysisCache = new Map();
 
 const errorBox = document.getElementById("error-box");
 const warningBox = document.getElementById("warning-box");
@@ -281,15 +313,18 @@ passwordInput.addEventListener("keydown", (e) => {
 if (clearBtn) {
   clearBtn.addEventListener("click", () => {
     if (speechPlayer) {
-      speechPlayer.setContent("", []);
+      speechPlayer.setContent("", [], []);
+      speechPlayer.setMode("chunk", { silent: true });
       speechPlayer.setPanelOpen(false, { silent: true });
     }
     setPrintPreviewMode(false);
     setStudyMode(false);
     setTreeFullscreen(false);
     clearCrossHighlight();
+    resetParagraphNavState();
     currentRenderedText = "";
     currentRenderedInterpretationLabel = "";
+    currentRenderedTokens = [];
     if (printViewBtn) printViewBtn.disabled = true;
     inputText.value = "";
     errorBox.classList.add("hidden");
@@ -815,7 +850,11 @@ function updatePrintSummaryHeader() {
     printSummarySentence.textContent = currentRenderedText || "";
   }
   if (printSummarySource) {
-    const parts = [currentAnalysisSource === "ai" ? "AI補正" : "通常解析"];
+    const parts = [];
+    if (paragraphSentences.length >= 2) {
+      parts.push(`${currentParagraphIndex + 1} / ${paragraphSentences.length} 文目`);
+    }
+    parts.push(currentAnalysisSource === "ai" ? "AI補正" : "通常解析");
     if (currentRenderedInterpretationLabel) {
       parts.push(currentRenderedInterpretationLabel);
     }
@@ -1232,7 +1271,7 @@ function syncStudyStepUi(animate = false) {
   document.body.dataset.studyStep = String(currentStudyStep);
 
   if (studyPlainSentence) {
-    studyPlainSentence.textContent = currentRenderedText || "";
+    renderStudyPlainSentence(currentRenderedText, currentRenderedTokens);
     studyPlainSentence.classList.toggle("hidden", currentStudyStep !== 1);
   }
 
@@ -1278,8 +1317,10 @@ function setStudyStep(nextStep, options = {}) {
 
   syncStudyStepUi(animate);
   applySpeechHighlight(activeSpeechChunk);
+  applySpeechWordProgress(activeSpeechWordProgress);
 
   if (clamped === 4 && translationBody && !translationBody.classList.contains("hidden")) {
+    isTranslationCollapsedByUser = false;
     setTranslationCollapsed(false);
   }
 
@@ -1328,6 +1369,7 @@ function setStudyMode(active, options = {}) {
 
     syncStudyStepUi(false);
     applySpeechHighlight(activeSpeechChunk);
+    applySpeechWordProgress(activeSpeechWordProgress);
     requestAnimationFrame(() => {
       if (!isStudyModeActive) return;
       studyStepTabPill.sync({ animate: false });
@@ -1345,6 +1387,7 @@ function setStudyMode(active, options = {}) {
     }
     clearStudyRevealedChunks();
     applySpeechHighlight(activeSpeechChunk);
+    applySpeechWordProgress(activeSpeechWordProgress);
 
     if (wasTreeHidden && !enResult.classList.contains("hidden")) {
       requestAnimationFrame(() => {
@@ -1432,10 +1475,133 @@ function initStudyModeControls() {
 
 initStudyModeControls();
 
-// 3.3.6. 音声読み上げ（チャンク区切りポーズ付き）とリアルタイム強調表示
+// 3.3.6. 音声読み上げ（意味のかたまり分割・ポーズ付き・カラオケ文字色連動）
+function wrapElementTextWithSpeechWords(textEl, tokenIds, tokenMap) {
+  if (!textEl || !Array.isArray(tokenIds) || tokenIds.length === 0) return;
+  const rawText = textEl.textContent || "";
+  if (!rawText) return;
+
+  const lowerRaw = rawText.toLowerCase();
+  const frag = document.createDocumentFragment();
+  let cursor = 0;
+  let wrappedAny = false;
+
+  tokenIds.forEach((id) => {
+    const tok = tokenMap.get(id);
+    if (!tok || !tok.text) return;
+    const tokText = String(tok.text);
+    let foundIdx = rawText.indexOf(tokText, cursor);
+    if (foundIdx === -1) {
+      foundIdx = lowerRaw.indexOf(tokText.toLowerCase(), cursor);
+    }
+    if (foundIdx === -1) return;
+
+    if (foundIdx > cursor) {
+      frag.appendChild(document.createTextNode(rawText.slice(cursor, foundIdx)));
+    }
+    const span = document.createElement("span");
+    span.className = "speech-word";
+    span.dataset.tokenId = String(id);
+    span.textContent = rawText.slice(foundIdx, foundIdx + tokText.length);
+    frag.appendChild(span);
+    cursor = foundIdx + tokText.length;
+    wrappedAny = true;
+  });
+
+  if (!wrappedAny) return;
+  if (cursor < rawText.length) {
+    frag.appendChild(document.createTextNode(rawText.slice(cursor)));
+  }
+  textEl.textContent = "";
+  textEl.appendChild(frag);
+}
+
+function annotateChunksWithSpeechWords(chunksContainer, tokens) {
+  if (!chunksContainer || !Array.isArray(tokens) || tokens.length === 0) return;
+  const tokenMap = new Map(tokens.map((t) => [t.id, t]));
+
+  chunksContainer.querySelectorAll(".chunk-hl-item[data-hl-ids]").forEach((el) => {
+    const ids = parseHlIds(el.dataset.hlIds);
+    if (ids.length === 0) return;
+
+    let textEl = null;
+    if (el.classList.contains("chunk-nested")) {
+      textEl = el.querySelector(":scope > .chunk-nested-header .chunk-text");
+    } else if (el.classList.contains("chunk-box")) {
+      textEl = el.querySelector(":scope > .chunk-text");
+    } else if (el.classList.contains("inline-chunk-item")) {
+      textEl = el.querySelector(":scope > .inline-chunk-text");
+    }
+    if (textEl) {
+      wrapElementTextWithSpeechWords(textEl, ids, tokenMap);
+    }
+  });
+}
+
+function renderStudyPlainSentence(fullText, tokens) {
+  if (!studyPlainSentence) return;
+  studyPlainSentence.textContent = fullText || "";
+  if (!Array.isArray(tokens) || tokens.length === 0) return;
+  const validIds = tokens.filter((t) => t && t.pos !== "PUNCT").map((t) => t.id);
+  const tokenMap = new Map(tokens.map((t) => [t.id, t]));
+  wrapElementTextWithSpeechWords(studyPlainSentence, validIds, tokenMap);
+}
+
+function buildFullSpeechContent(tokens, fallbackText = "") {
+  if (!Array.isArray(tokens) || tokens.length === 0) {
+    return { text: String(fallbackText || "").trim(), words: [] };
+  }
+
+  let text = "";
+  let inDoubleQuote = false;
+  const words = [];
+
+  tokens.forEach((t, idx) => {
+    const curr = String(t.text || "");
+    const prev = idx > 0 ? String(tokens[idx - 1].text || "") : "";
+    if (idx > 0) {
+      const isClosingDoubleQuote = curr === '"' && inDoubleQuote;
+      const isAfterOpeningDoubleQuote = prev === '"' && inDoubleQuote;
+      const noSpaceBeforeCurr =
+        /^[,.;:!?)}\]”’''%]$/.test(curr) ||
+        /^(n['’]t|['’]s|['’]re|['’]ve|['’]ll|['’]d|['’]m|['’])$/i.test(curr) ||
+        curr === "-" ||
+        isClosingDoubleQuote;
+      const noSpaceAfterPrev =
+        /^[(\[{“‘``$¥€£]$/.test(prev) ||
+        prev === "-" ||
+        isAfterOpeningDoubleQuote;
+      if (!noSpaceBeforeCurr && !noSpaceAfterPrev) {
+        text += " ";
+      }
+    }
+
+    const charStart = text.length;
+    text += curr;
+    const charEnd = text.length;
+
+    if (t.pos !== "PUNCT") {
+      words.push({
+        id: t.id,
+        text: curr,
+        charStart,
+        charEnd
+      });
+    }
+
+    if (curr === '"') {
+      inDoubleQuote = !inDoubleQuote;
+    }
+  });
+
+  return { text: text.trim() || String(fallbackText || "").trim(), words };
+}
+
 function clearSpeechHighlight() {
   const selectors = [
     "#en-chunks > .chunk-box.is-speech-active",
+    "#en-chunks .inline-chunk-item.is-speech-active",
+    "#en-chunks .mod-clause-group.is-speech-active",
     "#en-tree .tree-hl-token.is-speech-active",
     "#en-tree .tree-hl-group.is-speech-active"
   ].join(", ");
@@ -1444,24 +1610,58 @@ function clearSpeechHighlight() {
   });
 }
 
+function clearSpeechWordProgress() {
+  const selectors = [
+    "#en-chunks .speech-word.is-speech-word-active",
+    "#en-chunks .speech-word.is-speech-word-spoken",
+    "#study-plain-sentence .speech-word.is-speech-word-active",
+    "#study-plain-sentence .speech-word.is-speech-word-spoken",
+    "#en-tree .tree-hl-token.is-speech-word-active",
+    "#en-tree .tree-hl-token.is-speech-word-spoken"
+  ].join(", ");
+  document.querySelectorAll(selectors).forEach((el) => {
+    el.classList.remove("is-speech-word-active", "is-speech-word-spoken");
+  });
+}
+
 function applySpeechHighlight(chunkInfo) {
   clearSpeechHighlight();
   if (!chunkInfo || isPrintPreviewMode) return;
   if (isStudyModeActive && currentStudyStep === 1) return;
 
+  const tokenIds = Array.isArray(chunkInfo.tokenIds) ? chunkInfo.tokenIds : [];
+  const targetSet = new Set(tokenIds);
+
   const chunksContainer = document.getElementById("en-chunks");
-  if (chunksContainer && Number.isInteger(chunkInfo.index)) {
+  if (chunksContainer) {
     const boxes = chunksContainer.querySelectorAll(":scope > .chunk-box");
-    const targetBox = boxes[chunkInfo.index];
-    if (targetBox) {
-      targetBox.classList.add("is-speech-active");
+    const topIndices =
+      Array.isArray(chunkInfo.topChunkIndices) && chunkInfo.topChunkIndices.length > 0
+        ? chunkInfo.topChunkIndices
+        : (Number.isInteger(chunkInfo.index) ? [chunkInfo.index] : []);
+
+    topIndices.forEach((topIdx) => {
+      const targetBox = boxes[topIdx];
+      if (targetBox) {
+        targetBox.classList.add("is-speech-active");
+      }
+    });
+
+    if (tokenIds.length > 0) {
+      chunksContainer
+        .querySelectorAll(".inline-chunk-item[data-hl-ids], .mod-clause-group[data-hl-ids]")
+        .forEach((el) => {
+          const elIds = parseHlIds(el.dataset.hlIds);
+          if (elIds.length === 0) return;
+          if (isSameIdList(elIds, tokenIds) || isIdSubset(elIds, targetSet)) {
+            el.classList.add("is-speech-active");
+          }
+        });
     }
   }
 
   const canHighlightTree = !isStudyModeActive || currentStudyStep >= 3;
-  const tokenIds = Array.isArray(chunkInfo.tokenIds) ? chunkInfo.tokenIds : [];
   if (canHighlightTree && tokenIds.length > 0) {
-    const targetSet = new Set(tokenIds);
     const treeContainer = document.getElementById("en-tree");
     if (treeContainer) {
       treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
@@ -1481,39 +1681,58 @@ function applySpeechHighlight(chunkInfo) {
   }
 }
 
-function extractSpeechChunks(chunksContainer, displayChunks) {
-  if (!chunksContainer) return [];
-  const boxes = Array.from(chunksContainer.querySelectorAll(":scope > .chunk-box"));
-  const nonSepChunks = Array.isArray(displayChunks)
-    ? displayChunks.filter((item) => item && typeof item === "object" && !item.is_equal_sep)
-    : [];
+function applySpeechWordProgress(progress) {
+  clearSpeechWordProgress();
+  if (!progress || isPrintPreviewMode) return;
 
-  return boxes.map((box, idx) => {
-    const tokenIds = parseHlIds(box.dataset.hlIds);
-    let text = "";
-    if (boxes.length === nonSepChunks.length && typeof nonSepChunks[idx].text === "string") {
-      text = nonSepChunks[idx].text.trim();
+  const activeId = Number.isInteger(progress.activeTokenId) ? progress.activeTokenId : null;
+  const spokenSet = new Set(
+    Array.isArray(progress.spokenTokenIds) ? progress.spokenTokenIds : []
+  );
+
+  if (isStudyModeActive && currentStudyStep === 1) {
+    if (studyPlainSentence) {
+      studyPlainSentence.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
+        const tid = Number(el.dataset.tokenId);
+        if (activeId !== null && tid === activeId) {
+          el.classList.add("is-speech-word-active");
+        } else if (spokenSet.has(tid)) {
+          el.classList.add("is-speech-word-spoken");
+        }
+      });
     }
-    if (!text) {
-      const directTextEl =
-        box.querySelector(":scope > .chunk-nested-header .chunk-text") ||
-        box.querySelector(":scope > .chunk-text");
-      if (directTextEl) {
-        text = directTextEl.textContent.trim();
+    return;
+  }
+
+  const chunksContainer = document.getElementById("en-chunks");
+  if (chunksContainer) {
+    chunksContainer.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
+      const tid = Number(el.dataset.tokenId);
+      if (activeId !== null && tid === activeId) {
+        el.classList.add("is-speech-word-active");
+      } else if (spokenSet.has(tid)) {
+        el.classList.add("is-speech-word-spoken");
+      }
+    });
+  }
+
+  const canHighlightTree = !isStudyModeActive || currentStudyStep >= 3;
+  if (canHighlightTree) {
+    const treeContainer = document.getElementById("en-tree");
+    if (treeContainer) {
+      treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
+        const tid = Number(el.dataset.tokenId);
+        if (activeId !== null && tid === activeId) {
+          el.classList.add("is-speech-word-active");
+        } else if (spokenSet.has(tid)) {
+          el.classList.add("is-speech-word-spoken");
+        }
+      });
+      if (progress.mode === "full" && activeId !== null) {
+        scrollTreeToHighlight(new Set([activeId]));
       }
     }
-    if (!text) {
-      const textEls = Array.from(box.querySelectorAll(".chunk-text"));
-      if (textEls.length > 0) {
-        text = textEls.map((el) => el.textContent.trim()).filter(Boolean).join(" ");
-      }
-    }
-    return {
-      index: idx,
-      text,
-      tokenIds
-    };
-  });
+  }
 }
 
 speechPlayer = initSpeechPlayer({
@@ -1533,10 +1752,16 @@ speechPlayer = initSpeechPlayer({
     activeSpeechChunk = chunkInfo || null;
     applySpeechHighlight(activeSpeechChunk);
   },
+  onWordProgress: (progress) => {
+    activeSpeechWordProgress = progress || null;
+    applySpeechWordProgress(activeSpeechWordProgress);
+  },
   onPlayStateChange: (playing) => {
     if (!playing) {
       activeSpeechChunk = null;
+      activeSpeechWordProgress = null;
       clearSpeechHighlight();
+      clearSpeechWordProgress();
     }
   },
   onPanelOpenChange: (open) => {
@@ -1545,6 +1770,336 @@ speechPlayer = initSpeechPlayer({
     }
   }
 });
+
+// 3.3.7. 複数文（パラグラフ）の1文ずつ切替ナビゲーション
+function abortActiveParagraphAnalyze() {
+  if (paragraphAnalyzeAbortController) {
+    paragraphAnalyzeAbortController.abort();
+    paragraphAnalyzeAbortController = null;
+  }
+}
+
+function saveCurrentParagraphSentenceState() {
+  if (paragraphSentences.length < 2) return;
+  if (loadedParagraphIndex < 0 || loadedParagraphIndex >= paragraphSentences.length) return;
+  if (!currentBaseAnalysis) return;
+
+  paragraphAnalysisCache.set(loadedParagraphIndex, {
+    baseAnalysis: currentBaseAnalysis,
+    aiAnalysis: currentAiAnalysis,
+    analysisSource: currentAnalysisSource,
+    interpretationKey: currentInterpretationKey
+  });
+}
+
+function setParagraphPreviewOpen(open) {
+  isParagraphPreviewOpen = Boolean(open);
+  if (paragraphPreviewBox) {
+    paragraphPreviewBox.classList.toggle("hidden", !isParagraphPreviewOpen);
+  }
+  if (paragraphPreviewToggleBtn) {
+    paragraphPreviewToggleBtn.classList.toggle("is-active", isParagraphPreviewOpen);
+    paragraphPreviewToggleBtn.textContent = isParagraphPreviewOpen
+      ? "全文プレビュー ▲"
+      : "全文プレビュー ▼";
+    paragraphPreviewToggleBtn.setAttribute("aria-expanded", String(isParagraphPreviewOpen));
+  }
+}
+
+function resetParagraphNavState() {
+  paragraphSessionId += 1;
+  abortActiveParagraphAnalyze();
+  paragraphSentences = [];
+  paragraphBlocks = [];
+  currentParagraphIndex = 0;
+  loadedParagraphIndex = -1;
+  paragraphAnalysisCache.clear();
+  paragraphTabPill.reset();
+  setParagraphPreviewOpen(false);
+  if (paragraphLoadingBadge) paragraphLoadingBadge.classList.add("hidden");
+  if (paragraphSentenceTabs) {
+    paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => btn.remove());
+  }
+  if (paragraphPreviewContent) paragraphPreviewContent.innerHTML = "";
+  if (paragraphNavBar) paragraphNavBar.classList.add("hidden");
+}
+
+function updateParagraphNavUi(options = {}) {
+  const total = paragraphSentences.length;
+  if (total < 2) return;
+
+  const animate = Boolean(options && options.animate);
+  const loading = Boolean(options && options.loading);
+
+  if (paragraphPositionBadge) {
+    paragraphPositionBadge.textContent = `${currentParagraphIndex + 1} / ${total} 文目`;
+  }
+  if (paragraphLoadingBadge) {
+    paragraphLoadingBadge.classList.toggle("hidden", !loading);
+  }
+  if (paragraphPrevBtn) {
+    paragraphPrevBtn.disabled = currentParagraphIndex <= 0;
+  }
+  if (paragraphNextBtn) {
+    paragraphNextBtn.disabled = currentParagraphIndex >= total - 1;
+  }
+
+  let activeTabBtn = null;
+  if (paragraphSentenceTabs) {
+    paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => {
+      const idx = Number(btn.dataset.index);
+      const isActive = idx === currentParagraphIndex;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-selected", String(isActive));
+      if (isActive) activeTabBtn = btn;
+    });
+  }
+
+  if (paragraphPreviewContent) {
+    paragraphPreviewContent.querySelectorAll(".paragraph-preview-sentence").forEach((span) => {
+      const idx = Number(span.dataset.index);
+      const isActive = idx === currentParagraphIndex;
+      span.classList.toggle("is-active", isActive);
+      span.setAttribute("aria-current", isActive ? "true" : "false");
+    });
+  }
+
+  if (activeTabBtn) {
+    paragraphTabPill.moveTo(activeTabBtn, { animate });
+    if (options && options.scrollTab !== false && typeof activeTabBtn.scrollIntoView === "function") {
+      activeTabBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    }
+  }
+}
+
+function renderParagraphNavTabsAndPreview() {
+  if (!paragraphSentenceTabs) return;
+  paragraphTabPill.reset();
+  paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => btn.remove());
+
+  paragraphSentences.forEach((sentence, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `paragraph-tab-btn${idx === currentParagraphIndex ? " active" : ""}`;
+    btn.dataset.index = String(idx);
+    btn.setAttribute("role", "tab");
+    btn.setAttribute("aria-selected", String(idx === currentParagraphIndex));
+    btn.title = sentence;
+    btn.textContent = `${idx + 1}文目`;
+    btn.addEventListener("click", () => {
+      selectParagraphSentence(idx, { animate: true });
+    });
+    paragraphSentenceTabs.appendChild(btn);
+  });
+
+  if (paragraphPreviewContent) {
+    paragraphPreviewContent.innerHTML = "";
+    const blocks =
+      paragraphBlocks.length > 0
+        ? paragraphBlocks
+        : [{ sentenceIndices: paragraphSentences.map((_, idx) => idx) }];
+
+    blocks.forEach((block) => {
+      const p = document.createElement("p");
+      p.className = "paragraph-preview-para";
+
+      block.sentenceIndices.forEach((sIdx, posInPara) => {
+        if (posInPara > 0) {
+          p.appendChild(document.createTextNode(" "));
+        }
+        const span = document.createElement("span");
+        span.className = `paragraph-preview-sentence${sIdx === currentParagraphIndex ? " is-active" : ""}`;
+        span.dataset.index = String(sIdx);
+        span.setAttribute("role", "button");
+        span.setAttribute("tabindex", "0");
+        span.setAttribute("aria-current", sIdx === currentParagraphIndex ? "true" : "false");
+
+        const num = document.createElement("span");
+        num.className = "paragraph-preview-num";
+        num.textContent = `${sIdx + 1}`;
+        span.appendChild(num);
+        span.appendChild(document.createTextNode(paragraphSentences[sIdx]));
+
+        span.addEventListener("click", () => {
+          selectParagraphSentence(sIdx, { animate: true });
+        });
+        span.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectParagraphSentence(sIdx, { animate: true });
+          }
+        });
+        p.appendChild(span);
+      });
+
+      paragraphPreviewContent.appendChild(p);
+    });
+  }
+
+  updateParagraphNavUi({ animate: false, scrollTab: false });
+}
+
+function applyCachedParagraphSentence(entry, index) {
+  abortActiveAiCorrection();
+  clearAiCorrectError();
+  setAiCorrectLoadingVisible(false);
+  setAiCorrectControlsDisabled(false);
+
+  loadedParagraphIndex = index;
+  currentBaseAnalysis = entry.baseAnalysis;
+  currentAiAnalysis = entry.aiAnalysis || null;
+  currentAnalysisSource =
+    entry.analysisSource === "ai" && entry.aiAnalysis ? "ai" : "base";
+  currentInterpretationKey = entry.interpretationKey || "tough";
+
+  updateAiCorrectionUi();
+  const targetData =
+    currentAnalysisSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
+  renderEnglishAnalysisView(targetData, currentInterpretationKey);
+
+  if (isStudyModeActive || (studyAutoStartCb && studyAutoStartCb.checked)) {
+    setStudyMode(true, { step: 1 });
+  }
+}
+
+async function selectParagraphSentence(targetIndex, options = {}) {
+  const total = paragraphSentences.length;
+  if (total < 2) return;
+  if (targetIndex < 0 || targetIndex >= total) return;
+  if (targetIndex === currentParagraphIndex && targetIndex === loadedParagraphIndex) {
+    return;
+  }
+
+  const animate = options.animate !== false;
+  saveCurrentParagraphSentenceState();
+  abortActiveParagraphAnalyze();
+  abortActiveAiCorrection();
+  abortActiveTranslation();
+
+  if (speechPlayer) speechPlayer.stop();
+  setPrintPreviewMode(false);
+  setTreeFullscreen(false);
+  clearCrossHighlight();
+  errorBox.classList.add("hidden");
+
+  currentParagraphIndex = targetIndex;
+
+  const cached = paragraphAnalysisCache.get(targetIndex);
+  if (cached) {
+    updateParagraphNavUi({ animate, loading: false });
+    applyCachedParagraphSentence(cached, targetIndex);
+    return;
+  }
+
+  const token = sessionStorage.getItem("svocm_api_token");
+  if (!token) {
+    currentParagraphIndex = loadedParagraphIndex >= 0 ? loadedParagraphIndex : 0;
+    updateParagraphNavUi({ animate: false, loading: false });
+    authModal.classList.remove("hidden");
+    return;
+  }
+
+  const activeSession = paragraphSessionId;
+  const controller = new AbortController();
+  paragraphAnalyzeAbortController = controller;
+  updateParagraphNavUi({ animate, loading: true });
+
+  try {
+    const sentenceText = paragraphSentences[targetIndex];
+    const response = await fetch(`${API_BASE_URL}/analyze/english`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({ text: sentenceText }),
+      signal: controller.signal
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      sessionStorage.removeItem("svocm_api_token");
+      authModal.classList.remove("hidden");
+      throw new Error("パスワードが正しくありません。再度入力してください。");
+    }
+
+    if (!response.ok) {
+      throw new Error(`通信エラーが発生しました (Status: ${response.status})`);
+    }
+
+    const data = await response.json();
+    if (activeSession !== paragraphSessionId || currentParagraphIndex !== targetIndex) {
+      return;
+    }
+
+    serverStatus.className = "status-badge online";
+    statusText.textContent = "サーバー準備完了";
+
+    const entry = {
+      baseAnalysis: data,
+      aiAnalysis: null,
+      analysisSource: "base",
+      interpretationKey: "tough"
+    };
+    paragraphAnalysisCache.set(targetIndex, entry);
+    paragraphAnalyzeAbortController = null;
+    updateParagraphNavUi({ animate: false, loading: false, scrollTab: false });
+    applyCachedParagraphSentence(entry, targetIndex);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return;
+    }
+    if (activeSession === paragraphSessionId) {
+      if (loadedParagraphIndex >= 0) {
+        currentParagraphIndex = loadedParagraphIndex;
+      }
+      updateParagraphNavUi({ animate: true, loading: false });
+      showError(
+        err.message || "選択した文の解析に失敗しました。通信状況を確認して再度お試しください。"
+      );
+    }
+  } finally {
+    if (paragraphAnalyzeAbortController === controller) {
+      paragraphAnalyzeAbortController = null;
+      if (paragraphLoadingBadge) paragraphLoadingBadge.classList.add("hidden");
+    }
+  }
+}
+
+function initParagraphNavControls() {
+  [paragraphPrevBtn, paragraphNextBtn, paragraphPreviewToggleBtn].forEach((btn) => {
+    if (!btn) return;
+    btn.addEventListener("animationend", () => {
+      btn.classList.remove("is-press-anim");
+    });
+  });
+
+  if (paragraphPrevBtn) {
+    paragraphPrevBtn.addEventListener("click", () => {
+      if (currentParagraphIndex > 0) {
+        triggerStudyNavPressAnim(paragraphPrevBtn);
+        selectParagraphSentence(currentParagraphIndex - 1, { animate: true });
+      }
+    });
+  }
+
+  if (paragraphNextBtn) {
+    paragraphNextBtn.addEventListener("click", () => {
+      if (currentParagraphIndex < paragraphSentences.length - 1) {
+        triggerStudyNavPressAnim(paragraphNextBtn);
+        selectParagraphSentence(currentParagraphIndex + 1, { animate: true });
+      }
+    });
+  }
+
+  if (paragraphPreviewToggleBtn) {
+    paragraphPreviewToggleBtn.addEventListener("click", () => {
+      triggerStudyNavPressAnim(paragraphPreviewToggleBtn);
+      setParagraphPreviewOpen(!isParagraphPreviewOpen);
+    });
+  }
+}
+
+initParagraphNavControls();
 
 // 3.4. 要素間の連動ハイライト（チャンク ↔ 統語ツリー ↔ 文法チェッカー ↔ 単語表）
 let activeHighlightIds = [];
@@ -1597,10 +2152,39 @@ function clearCrossHighlight() {
     "#en-chunks .is-hl-active, #en-chunks .is-hl-related",
     "#en-tree .is-hl-active, #en-tree .is-hl-related",
     "#en-grammar-check-body .is-hl-active, #en-grammar-check-body .is-hl-related",
-    "#en-tokens-body .is-hl-active, #en-tokens-body .is-hl-related"
+    "#en-tokens-body .is-hl-active, #en-tokens-body .is-hl-related",
+    "#en-translation-chunks .is-hl-active, #en-translation-chunks .is-hl-related"
   ].join(", ");
   document.querySelectorAll(selectors).forEach((el) => {
     el.classList.remove("is-hl-active", "is-hl-related");
+  });
+}
+
+function applyTranslationCrossHighlight(normalizedIds, targetSet, sourceEl = null) {
+  if (!translationChunksEl) return;
+  translationChunksEl.querySelectorAll(".translation-hl-item[data-hl-ids]").forEach((el) => {
+    el.classList.remove("is-hl-active", "is-hl-related");
+    if (!Array.isArray(normalizedIds) || normalizedIds.length === 0) return;
+    const elIds = parseHlIds(el.dataset.hlIds);
+    if (elIds.length === 0 || !hasIdIntersection(elIds, targetSet)) return;
+    const kind = el.dataset.hlKind || "translation";
+    if (kind === "translation-group") {
+      if ((sourceEl && el === sourceEl) || isSameIdList(elIds, normalizedIds)) {
+        el.classList.add("is-hl-active");
+      } else if (isIdSubset(elIds, targetSet)) {
+        el.classList.add("is-hl-related");
+      }
+      return;
+    }
+    if (
+      (sourceEl && el === sourceEl) ||
+      isSameIdList(elIds, normalizedIds) ||
+      isIdSubset(elIds, targetSet)
+    ) {
+      el.classList.add("is-hl-active");
+    } else {
+      el.classList.add("is-hl-related");
+    }
   });
 }
 
@@ -1757,6 +2341,9 @@ function applyCrossHighlight(ids, options = {}) {
       }
     });
   }
+
+  // 5. 日本語訳チャンクのハイライト
+  applyTranslationCrossHighlight(normalized, targetSet, sourceEl);
 }
 
 function toggleCrossHighlight(ids, sourceKey, options = {}) {
@@ -1840,11 +2427,32 @@ function initCrossHighlight() {
     });
   }
 
+  if (translationChunksEl) {
+    const handleTranslationSelect = (target) => {
+      const ids = parseHlIds(target.dataset.hlIds);
+      const kind = target.dataset.hlKind || "translation";
+      const key = `${kind}:${ids.join(",")}:${target.dataset.hlIdx || ""}`;
+      toggleCrossHighlight(ids, key, { scrollTree: true, sourceEl: target });
+    };
+    translationChunksEl.addEventListener("click", (e) => {
+      const target = e.target.closest(".translation-hl-item[data-hl-ids]");
+      if (!target || !translationChunksEl.contains(target)) return;
+      handleTranslationSelect(target);
+    });
+    translationChunksEl.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const target = e.target.closest(".translation-hl-item[data-hl-ids]");
+      if (!target || !translationChunksEl.contains(target)) return;
+      e.preventDefault();
+      handleTranslationSelect(target);
+    });
+  }
+
   document.addEventListener("click", (e) => {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .zoom-controls, .ai-source-tabs, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .zoom-controls, .ai-source-tabs, .interpretation-tabs, .collapsible-summary"
       )
     ) {
       return;
@@ -1863,29 +2471,331 @@ function abortActiveTranslation() {
   }
 }
 
-function sanitizeChunksForTranslation(chunks, depth = 0) {
-  if (!Array.isArray(chunks) || depth > 3) {
-    return [];
-  }
-  const result = [];
-  for (const item of chunks) {
-    if (!item || typeof item !== "object" || item.is_equal_sep) {
-      continue;
-    }
-    const text = typeof item.text === "string" ? item.text.trim() : "";
-    if (!text) continue;
+const TRANSLATION_MAX_DEPTH = 3;
+const TRANSLATION_SUBDIVIDE_MIN_WORDS = 6;
+const TRANSLATION_LONG_MOD_WORDS = 4;
+const TRANSLATION_CLAUSE_TYPE_REGEX =
+  /節|分詞構文|付帯状況|挿入|同格|不定詞句|動名詞句|分詞句|並列動詞句|並列節|等位節/;
 
-    const entry = {
-      text,
-      role: typeof item.role === "string" ? item.role : "",
-      display_role: typeof item.display_role === "string" ? item.display_role : ""
-    };
-    const nested = sanitizeChunksForTranslation(item.sub_chunks, depth + 1);
-    if (nested.length > 0) {
-      entry.sub_chunks = nested;
-    }
-    result.push(entry);
+function hasClauseBreakPunctBetweenIds(prevIds, nextIds, tokens) {
+  if (!Array.isArray(tokens) || !prevIds.length || !nextIds.length) return false;
+  const prevEnd = prevIds[prevIds.length - 1];
+  const nextStart = nextIds[0];
+  if (nextStart <= prevEnd) return false;
+  return tokens.some(
+    (t) => t && t.id > prevEnd && t.id < nextStart && /^[,;:—–―]$/.test(t.text)
+  );
+}
+
+function getTranslationChunkDisplayRole(chunk) {
+  if (!chunk || typeof chunk !== "object") return "M";
+  const label = String(getChunkDisplayRoleText(chunk, true) || chunk.role || "").trim();
+  return label || "M";
+}
+
+function shouldSubdivideTranslationChunk(chunk, tokenIds, depth) {
+  if (depth >= TRANSLATION_MAX_DEPTH) return false;
+  if (!chunk || !Array.isArray(chunk.sub_chunks)) return false;
+  const validSubs = chunk.sub_chunks.filter(
+    (sc) => sc && typeof sc === "object" && !sc.is_equal_sep
+  );
+  if (validSubs.length < 2) return false;
+
+  const wordCount = tokenIds.length;
+  if (wordCount < 5) return false;
+
+  if (
+    isCoordContainerRole(chunk.role) ||
+    /等位節|並列動詞句|並列節/.test(String(chunk.clause_type || ""))
+  ) {
+    return true;
   }
+  if (wordCount >= TRANSLATION_SUBDIVIDE_MIN_WORDS) {
+    return true;
+  }
+  if (wordCount === 5) {
+    return validSubs.some(
+      (sc) => Array.isArray(sc.sub_chunks) && sc.sub_chunks.length > 0
+    );
+  }
+  return false;
+}
+
+function isStandaloneTranslationSubUnit(chunk, tokenIds, depth) {
+  const wordCount = tokenIds.length;
+  if (wordCount === 0) return false;
+  if (shouldSubdivideTranslationChunk(chunk, tokenIds, depth)) return true;
+  if (isCoordContainerRole(chunk.role)) return true;
+
+  const hasSubs =
+    Array.isArray(chunk.sub_chunks) &&
+    chunk.sub_chunks.some((sc) => sc && typeof sc === "object" && !sc.is_equal_sep);
+  if (hasSubs && wordCount >= 3) return true;
+
+  if (
+    TRANSLATION_CLAUSE_TYPE_REGEX.test(String(chunk.clause_type || "")) &&
+    wordCount >= 3
+  ) {
+    return true;
+  }
+
+  if (
+    (chunk.role === "M" || chunk.role === "C / M" || chunk.role === "同格") &&
+    wordCount >= TRANSLATION_LONG_MOD_WORDS
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function flattenAdnominalSubsForTranslation(subChunks, validTokenIds) {
+  const flattened = [];
+  subChunks.forEach((sc) => {
+    if (hasAdnominalModifierSubChunk(sc)) {
+      const scIds = extractChunkTokenIdsFromTokens(sc, validTokenIds);
+      const hasClauseOrLongMod = sc.sub_chunks.some((m) => {
+        if (!m || m.is_equal_sep || isAdnominalHeadSubChunk(m, sc)) return false;
+        const mIds = extractChunkTokenIdsFromTokens(m, validTokenIds);
+        return (
+          (Array.isArray(m.sub_chunks) && m.sub_chunks.length > 0) ||
+          TRANSLATION_CLAUSE_TYPE_REGEX.test(String(m.clause_type || "")) ||
+          mIds.length >= TRANSLATION_LONG_MOD_WORDS
+        );
+      });
+      if (scIds.length >= TRANSLATION_SUBDIVIDE_MIN_WORDS || hasClauseOrLongMod) {
+        sc.sub_chunks.forEach((inner) => {
+          if (!inner || typeof inner !== "object" || inner.is_equal_sep) return;
+          if (isAdnominalHeadSubChunk(inner, sc)) {
+            flattened.push({
+              ...inner,
+              role: inner.role || sc.role
+            });
+          } else {
+            flattened.push(inner);
+          }
+        });
+        return;
+      }
+    }
+    flattened.push(sc);
+  });
+  return flattened;
+}
+
+function buildCompactTranslationBufferRole(units) {
+  if (!Array.isArray(units) || units.length === 0) return "M";
+  if (units.length === 1) {
+    return units[0].displayRole || units[0].role || "M";
+  }
+
+  const hasNonModRole = units.some((u) => {
+    const r = String(u.role || "").trim();
+    return r && r !== "Conj" && r !== "M";
+  });
+
+  const tags = [];
+  units.forEach((u) => {
+    const r = String(u.role || "").trim();
+    if (!r || r === "Conj") return;
+    if (r === "M" && hasNonModRole) return;
+
+    let tag = "";
+    if (r === "C / M") {
+      tag = "C";
+    } else if (r.startsWith("to不定詞")) {
+      tag = "to不定詞";
+    } else if (
+      [
+        "S",
+        "V",
+        "O",
+        "C",
+        "強調部分",
+        "同格",
+        "関係詞",
+        "間接疑問",
+        "前置詞",
+        "動名詞",
+        "分詞",
+        "M"
+      ].includes(r)
+    ) {
+      tag = r;
+    }
+
+    if (tag && tags[tags.length - 1] !== tag) {
+      tags.push(tag);
+    }
+  });
+
+  return tags.length > 0 ? tags.join("+") : "M";
+}
+
+function buildMergedTranslationLeafNode(units, tokens) {
+  if (!Array.isArray(units) || units.length === 0) return null;
+  if (units.length === 1) {
+    const u = units[0];
+    return {
+      text: u.text,
+      role: u.role || "M",
+      display_role: u.displayRole || u.role || "M",
+      token_ids: u.tokenIds
+    };
+  }
+
+  const idSet = new Set();
+  units.forEach((u) => {
+    (u.tokenIds || []).forEach((id) => idSet.add(id));
+  });
+  const tokenIds = Array.from(idSet).sort((a, b) => a - b);
+  const text =
+    tokenIds.length > 0
+      ? joinChunkSpanText(
+          [{ start: tokenIds[0], end: tokenIds[tokenIds.length - 1] }],
+          tokens
+        ) || units.map((u) => u.text).join(" ")
+      : units.map((u) => u.text).join(" ");
+  const compactRole = buildCompactTranslationBufferRole(units);
+
+  return {
+    text: text.trim(),
+    role: compactRole,
+    display_role: compactRole,
+    token_ids: tokenIds
+  };
+}
+
+function buildTranslationNode(chunk, validTokenIds, tokens, depth) {
+  if (!chunk || typeof chunk !== "object" || chunk.is_equal_sep) return null;
+  const text = typeof chunk.text === "string" ? chunk.text.trim() : "";
+  if (!text) return null;
+
+  const tokenIds = extractChunkTokenIdsFromTokens(chunk, validTokenIds);
+  const role = typeof chunk.role === "string" && chunk.role ? chunk.role : "M";
+  const displayRole = getTranslationChunkDisplayRole(chunk);
+
+  const entry = {
+    text,
+    role,
+    display_role: displayRole,
+    token_ids: tokenIds
+  };
+
+  if (!shouldSubdivideTranslationChunk(chunk, tokenIds, depth)) {
+    return entry;
+  }
+
+  const validSubs = chunk.sub_chunks.filter(
+    (sc) => sc && typeof sc === "object" && !sc.is_equal_sep
+  );
+  const isSelfAdnominal = hasAdnominalModifierSubChunk(chunk);
+  const workingSubs = isSelfAdnominal
+    ? validSubs
+    : flattenAdnominalSubsForTranslation(validSubs, validTokenIds);
+
+  const children = [];
+  let coreBuffer = [];
+
+  function flushCoreBuffer() {
+    if (coreBuffer.length === 0) return;
+    const node = buildMergedTranslationLeafNode(coreBuffer, tokens);
+    if (node && node.text) {
+      children.push(node);
+    }
+    coreBuffer = [];
+  }
+
+  workingSubs.forEach((sub) => {
+    const subText = typeof sub.text === "string" ? sub.text.trim() : "";
+    if (!subText) return;
+    const subIds = extractChunkTokenIdsFromTokens(sub, validTokenIds);
+    const subRole = typeof sub.role === "string" && sub.role ? sub.role : "M";
+    const subDisplayRole =
+      isSelfAdnominal && isAdnominalHeadSubChunk(sub, chunk)
+        ? getTranslationChunkDisplayRole({ ...sub, role: subRole || role })
+        : getTranslationChunkDisplayRole(sub);
+
+    if (isStandaloneTranslationSubUnit(sub, subIds, depth + 1)) {
+      flushCoreBuffer();
+      const childNode = buildTranslationNode(sub, validTokenIds, tokens, depth + 1);
+      if (childNode) {
+        children.push(childNode);
+      }
+      return;
+    }
+
+    if (coreBuffer.length > 0) {
+      const lastUnit = coreBuffer[coreBuffer.length - 1];
+      const bufferWords = coreBuffer.reduce(
+        (sum, u) => sum + (u.tokenIds ? u.tokenIds.length : 0),
+        0
+      );
+      const lastIsIntro =
+        ["Conj", "関係詞", "間接疑問", "前置詞"].includes(lastUnit.role) &&
+        lastUnit.tokenIds.length <= 2;
+      const hasPunct = hasClauseBreakPunctBetweenIds(
+        lastUnit.tokenIds,
+        subIds,
+        tokens
+      );
+      const isLongSubjectBeforeVerb =
+        subRole === "V" &&
+        bufferWords >= 4 &&
+        coreBuffer.every((u) =>
+          ["S", "Conj", "関係詞", "間接疑問", "M"].includes(u.role)
+        ) &&
+        coreBuffer.some((u) => u.role === "S");
+      const isCoordConjBetweenLong =
+        subRole === "Conj" &&
+        /^(and|but|or|nor|yet|but\s+also|as\s+well\s+as)$/i.test(subText) &&
+        bufferWords >= 4;
+
+      if (
+        !lastIsIntro &&
+        ((hasPunct && bufferWords >= 3) ||
+          isLongSubjectBeforeVerb ||
+          isCoordConjBetweenLong)
+      ) {
+        flushCoreBuffer();
+      }
+    }
+
+    coreBuffer.push({
+      text: subText,
+      role: subRole,
+      displayRole: subDisplayRole,
+      tokenIds: subIds
+    });
+  });
+
+  flushCoreBuffer();
+
+  if (children.length === 1) {
+    if (Array.isArray(children[0].sub_chunks) && children[0].sub_chunks.length >= 2) {
+      entry.sub_chunks = children[0].sub_chunks;
+    }
+    return entry;
+  }
+
+  if (children.length >= 2) {
+    entry.sub_chunks = children;
+  }
+  return entry;
+}
+
+function buildTranslationChunkHierarchy(chunks, tokens = []) {
+  if (!Array.isArray(chunks)) return [];
+  const validTokenIds = Array.isArray(tokens)
+    ? tokens.filter((t) => t && t.pos !== "PUNCT").map((t) => t.id)
+    : [];
+
+  const result = [];
+  chunks.forEach((item) => {
+    const node = buildTranslationNode(item, validTokenIds, tokens, 0);
+    if (node) {
+      result.push(node);
+    }
+  });
   return result;
 }
 
@@ -1893,10 +2803,10 @@ function getTranslationRoleClass(role) {
   const r = String(role || "").trim();
   if (!r) return "role-M";
   if (r === "VC") return "role-VC";
-  if (/^S(?:\(|'|$)/.test(r)) return "role-S";
-  if (/^V(?:\(|'|$)/.test(r)) return "role-V";
-  if (/^O(?:\(|'|$)/.test(r)) return "role-O";
-  if (/^C(?:\(|'|$)/.test(r)) return "role-C";
+  if (/^S(?:\s|\(|'|$)/.test(r)) return "role-S";
+  if (/^V(?:\s|\(|'|$)/.test(r)) return "role-V";
+  if (/^O(?:\s|\(|'|$)/.test(r)) return "role-O";
+  if (/^C(?:\s|\(|'|$)/.test(r)) return "role-C";
   if (r.startsWith("強調部分")) return "role-強調部分";
   if (r.startsWith("同格")) return "role-同格";
   if (r === "Conj") return "role-Conj";
@@ -1952,6 +2862,210 @@ function resetTranslationView() {
   }
 }
 
+function normalizeTranslationWord(word) {
+  return String(word || "")
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+}
+
+function extractChunkTokenIdsFromTokens(chunk, validTokenIds) {
+  if (!chunk || typeof chunk !== "object") return [];
+  if (Number.isFinite(chunk.start) && Number.isFinite(chunk.end)) {
+    if (Array.isArray(validTokenIds) && validTokenIds.length > 0) {
+      return validTokenIds.filter((id) => id >= chunk.start && id <= chunk.end);
+    }
+    const ids = [];
+    for (let id = chunk.start; id <= chunk.end; id++) ids.push(id);
+    return ids;
+  }
+  if (Array.isArray(chunk.sub_chunks) && chunk.sub_chunks.length > 0) {
+    const idSet = new Set();
+    chunk.sub_chunks.forEach((sc) => {
+      extractChunkTokenIdsFromTokens(sc, validTokenIds).forEach((id) => idSet.add(id));
+    });
+    return Array.from(idSet).sort((a, b) => a - b);
+  }
+  return [];
+}
+
+function buildTranslationChunkTokenSpans(displayChunks, tokens) {
+  if (!Array.isArray(displayChunks)) return [];
+  const validTokenIds = Array.isArray(tokens)
+    ? tokens.filter((t) => t && t.pos !== "PUNCT").map((t) => t.id)
+    : [];
+  return displayChunks
+    .filter((item) => item && typeof item === "object" && !item.is_equal_sep)
+    .map((item) => ({
+      text: typeof item.text === "string" ? item.text.trim() : "",
+      tokenIds: extractChunkTokenIdsFromTokens(item, validTokenIds)
+    }))
+    .filter((entry) => entry.text.length > 0);
+}
+
+function resolveTranslationChunkTokenIds(
+  item,
+  idx,
+  totalItems,
+  ctx,
+  tokenCursorRef,
+  isTopLevel = true
+) {
+  if (item && Array.isArray(item.token_ids) && item.token_ids.length > 0) {
+    const directIds = item.token_ids
+      .filter((n) => Number.isInteger(n) && n >= 0)
+      .sort((a, b) => a - b);
+    if (directIds.length > 0) {
+      return Array.from(new Set(directIds));
+    }
+  }
+
+  if (!ctx) return [];
+  const spans = Array.isArray(ctx.chunkTokenSpans) ? ctx.chunkTokenSpans : [];
+  const itemWords = String((item && item.english) || "")
+    .split(/\s+/)
+    .map(normalizeTranslationWord)
+    .filter(Boolean);
+
+  if (
+    isTopLevel &&
+    spans.length === totalItems &&
+    spans[idx] &&
+    spans[idx].tokenIds.length > 0
+  ) {
+    return spans[idx].tokenIds;
+  }
+
+  const validTokens = Array.isArray(ctx.validTokens) ? ctx.validTokens : [];
+  if (itemWords.length > 0 && validTokens.length > 0) {
+    const normTokens = validTokens.map((t) => normalizeTranslationWord(t.text));
+    const searchStarts = [tokenCursorRef.pos, 0];
+    for (const startFrom of searchStarts) {
+      const limit = normTokens.length - itemWords.length;
+      for (let i = startFrom; i <= limit; i++) {
+        let matched = true;
+        for (let k = 0; k < itemWords.length; k++) {
+          if (normTokens[i + k] !== itemWords[k]) {
+            matched = false;
+            break;
+          }
+        }
+        if (matched) {
+          tokenCursorRef.pos = i + itemWords.length;
+          return validTokens.slice(i, i + itemWords.length).map((t) => t.id);
+        }
+      }
+    }
+  }
+
+  if (isTopLevel && spans[idx] && spans[idx].tokenIds.length > 0) {
+    return spans[idx].tokenIds;
+  }
+  return [];
+}
+
+function createTranslationChunkNodeElement(
+  item,
+  idx,
+  totalAtLevel,
+  depth,
+  idxPath,
+  tokenCursorRef
+) {
+  const subChunks = Array.isArray(item.sub_chunks) ? item.sub_chunks : [];
+  const hlIds = resolveTranslationChunkTokenIds(
+    item,
+    idx,
+    totalAtLevel,
+    currentTranslationContext,
+    tokenCursorRef,
+    depth === 0
+  );
+
+  if (subChunks.length > 0) {
+    const groupEl = document.createElement("div");
+    groupEl.className = `translation-chunk-group${depth > 0 ? " is-nested-group" : ""} ${getTranslationRoleClass(item.role)}`;
+
+    if (hlIds.length > 0) {
+      groupEl.classList.add("translation-hl-item");
+      groupEl.dataset.hlIds = hlIds.join(",");
+      groupEl.dataset.hlKind = "translation-group";
+      groupEl.dataset.hlIdx = idxPath;
+      groupEl.setAttribute("role", "button");
+      groupEl.setAttribute("tabindex", "0");
+    }
+
+    const head = document.createElement("div");
+    head.className = "translation-chunk-group-head";
+
+    const roleSpan = document.createElement("span");
+    roleSpan.className = "translation-chunk-role";
+    roleSpan.textContent = item.role || "M";
+    head.appendChild(roleSpan);
+
+    const subWrap = document.createElement("div");
+    subWrap.className = "translation-sub-chunks";
+
+    subChunks.forEach((subItem, subIdx) => {
+      if (subIdx > 0) {
+        const subSlash = document.createElement("span");
+        subSlash.className = "translation-sub-slash";
+        subSlash.setAttribute("aria-hidden", "true");
+        subSlash.textContent = "/";
+        subWrap.appendChild(subSlash);
+      }
+      subWrap.appendChild(
+        createTranslationChunkNodeElement(
+          subItem,
+          subIdx,
+          subChunks.length,
+          depth + 1,
+          `${idxPath}.${subIdx}`,
+          tokenCursorRef
+        )
+      );
+    });
+
+    groupEl.appendChild(head);
+    groupEl.appendChild(subWrap);
+    return groupEl;
+  }
+
+  const box = document.createElement("div");
+  box.className = `translation-chunk-item ${getTranslationRoleClass(item.role)}`;
+
+  if (hlIds.length > 0) {
+    box.classList.add("translation-hl-item");
+    box.dataset.hlIds = hlIds.join(",");
+    box.dataset.hlKind = "translation";
+    box.dataset.hlIdx = idxPath;
+    box.setAttribute("role", "button");
+    box.setAttribute("tabindex", "0");
+  }
+
+  const head = document.createElement("div");
+  head.className = "translation-chunk-head";
+
+  const roleSpan = document.createElement("span");
+  roleSpan.className = "translation-chunk-role";
+  roleSpan.textContent = item.role || "M";
+
+  const enSpan = document.createElement("span");
+  enSpan.className = "translation-chunk-en";
+  enSpan.textContent = item.english || "";
+
+  head.appendChild(roleSpan);
+  head.appendChild(enSpan);
+
+  const jaDiv = document.createElement("div");
+  jaDiv.className = "translation-chunk-ja";
+  jaDiv.textContent = item.japanese || "";
+
+  box.appendChild(head);
+  box.appendChild(jaDiv);
+  return box;
+}
+
 function renderTranslationResult(data, options = {}) {
   if (!translationBody || !translationChunksEl || !translationLiteralEl || !translationNaturalEl) {
     return;
@@ -1961,6 +3075,7 @@ function renderTranslationResult(data, options = {}) {
 
   translationChunksEl.innerHTML = "";
   const chunkItems = Array.isArray(data.chunk_translations) ? data.chunk_translations : [];
+  const tokenCursorRef = { pos: 0 };
 
   chunkItems.forEach((item, idx) => {
     if (idx > 0) {
@@ -1971,36 +3086,26 @@ function renderTranslationResult(data, options = {}) {
       translationChunksEl.appendChild(slash);
     }
 
-    const box = document.createElement("div");
-    box.className = `translation-chunk-item ${getTranslationRoleClass(item.role)}`;
-
-    const head = document.createElement("div");
-    head.className = "translation-chunk-head";
-
-    const roleSpan = document.createElement("span");
-    roleSpan.className = "translation-chunk-role";
-    roleSpan.textContent = item.role || "M";
-
-    const enSpan = document.createElement("span");
-    enSpan.className = "translation-chunk-en";
-    enSpan.textContent = item.english || "";
-
-    head.appendChild(roleSpan);
-    head.appendChild(enSpan);
-
-    const jaDiv = document.createElement("div");
-    jaDiv.className = "translation-chunk-ja";
-    jaDiv.textContent = item.japanese || "";
-
-    box.appendChild(head);
-    box.appendChild(jaDiv);
-    translationChunksEl.appendChild(box);
+    translationChunksEl.appendChild(
+      createTranslationChunkNodeElement(
+        item,
+        idx,
+        chunkItems.length,
+        0,
+        String(idx),
+        tokenCursorRef
+      )
+    );
   });
 
   translationLiteralEl.textContent = data.literal_translation || "";
   translationNaturalEl.textContent = data.natural_translation || "";
   translationBody.classList.remove("hidden");
   setTranslationCollapsed(collapsed);
+
+  if (activeHighlightIds.length > 0) {
+    applyTranslationCrossHighlight(activeHighlightIds, new Set(activeHighlightIds));
+  }
 
   if (translationModelBadge) {
     const modelName = typeof data.model === "string" ? data.model.trim() : "";
@@ -2033,6 +3138,8 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   if (translationLoading) translationLoading.classList.add("hidden");
 
   const preserveCollapsed = Boolean(options && options.preserveCollapsed);
+  const tokens = Array.isArray(options && options.tokens) ? options.tokens : [];
+  const validTokens = tokens.filter((t) => t && t.pos !== "PUNCT");
   const isAiView = currentAnalysisSource === "ai";
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
@@ -2046,7 +3153,9 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     isAiView,
     text: fullText,
     pattern,
-    chunks: sanitizeChunksForTranslation(displayChunks),
+    chunks: buildTranslationChunkHierarchy(displayChunks, tokens),
+    chunkTokenSpans: buildTranslationChunkTokenSpans(displayChunks, tokens),
+    validTokens,
     interpretationLabel
   };
 
@@ -2068,8 +3177,10 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     (!isAiView ? getHistoryTranslation(fullText, translationKey) : null);
   if (cached) {
     translationCache.set(cacheKey, cached);
+    const shouldCollapse = preserveCollapsed ? isTranslationCollapsedByUser : true;
+    isTranslationCollapsedByUser = shouldCollapse;
     renderTranslationResult(cached, {
-      collapsed: preserveCollapsed && isTranslationCollapsedByUser
+      collapsed: shouldCollapse
     });
     return;
   }
@@ -2366,6 +3477,7 @@ function switchAnalysisSource(targetSource) {
   renderEnglishAnalysisView(targetData, currentInterpretationKey, {
     preserveViewState: true
   });
+  saveCurrentParagraphSentenceState();
 }
 
 [sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
@@ -2448,6 +3560,7 @@ async function runAiCorrection() {
     renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey, {
       preserveViewState: true
     });
+    saveCurrentParagraphSentenceState();
   } catch (err) {
     if (err && err.name === "AbortError") {
       return;
@@ -2500,11 +3613,17 @@ analyzeBtn.addEventListener("click", async () => {
     return;
   }
 
-  if (speechPlayer) speechPlayer.stop();
+ if (speechPlayer) {
+    speechPlayer.stop();
+    speechPlayer.setMode("chunk", { silent: true });
+    speechPlayer.setPanelOpen(false, { silent: true });
+  }
+  resetParagraphNavState();
   setPrintPreviewMode(false);
   clearCrossHighlight();
   currentRenderedText = "";
   currentRenderedInterpretationLabel = "";
+  currentRenderedTokens = [];
   if (printViewBtn) printViewBtn.disabled = true;
   enResult.classList.add("hidden");
   resetTranslationView();
@@ -2512,8 +3631,13 @@ analyzeBtn.addEventListener("click", async () => {
   loadingBox.classList.remove("hidden");
   analyzeBtn.disabled = true;
 
+  const { sentences: splitSentences, paragraphs: splitParagraphs } = splitEnglishParagraphs(text);
+  const targetSentences = splitSentences.length > 0 ? splitSentences : [text];
+  const firstSentenceText = targetSentences[0];
+  const activeSession = paragraphSessionId;
+
   try {
-    // スペルチェックとAPI解析を並行実行
+    // スペルチェック（全体）と1文目のAPI解析を並行実行
     const spellPromise = checkEnglishSpelling(text);
 
     const response = await fetch(`${API_BASE_URL}/analyze/english`, {
@@ -2522,7 +3646,7 @@ analyzeBtn.addEventListener("click", async () => {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text: firstSentenceText })
     });
 
     if (response.status === 401 || response.status === 403) {
@@ -2538,16 +3662,43 @@ analyzeBtn.addEventListener("click", async () => {
     const data = await response.json();
     const spellWarnings = await spellPromise;
 
+    if (activeSession !== paragraphSessionId) {
+      return;
+    }
+
     if (spellWarnings.length > 0) {
       showWarning(`スペルミスの可能性がある単語が含まれています: ${spellWarnings.join(" / ")}`);
     }
 
-    // 通信成功時はステータスをオンラインに更新し、検索履歴へ保存
+    // 通信成功時はステータスをオンラインに更新し、検索履歴へ保存（元のパラグラフ全文）
     serverStatus.className = "status-badge online";
     statusText.textContent = "サーバー準備完了";
     addSearchHistory(text);
 
+    if (targetSentences.length >= 2) {
+      paragraphSentences = targetSentences;
+      paragraphBlocks = splitParagraphs;
+      currentParagraphIndex = 0;
+      loadedParagraphIndex = 0;
+      paragraphAnalysisCache.set(0, {
+        baseAnalysis: data,
+        aiAnalysis: null,
+        analysisSource: "base",
+        interpretationKey: "tough"
+      });
+      renderParagraphNavTabsAndPreview();
+      if (paragraphNavBar) paragraphNavBar.classList.remove("hidden");
+    }
+
     renderEnglishResult(data);
+
+    if (targetSentences.length >= 2) {
+      requestAnimationFrame(() => {
+        if (paragraphSentences.length >= 2) {
+          paragraphTabPill.sync({ animate: false });
+        }
+      });
+    }
   } catch (err) {
     showError(err.message || "サーバーとの通信に失敗しました。URLまたはネットワークを確認してください。");
   } finally {
@@ -2626,18 +3777,19 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
   const savedScrollLeft = preserveViewState && treeContainer ? treeContainer.scrollLeft : 0;
   const savedScrollTop = preserveViewState && treeContainer ? treeContainer.scrollTop : 0;
 
+  const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
+  const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
+
   currentRenderedText = fullText || "";
   currentRenderedInterpretationLabel = interpretationLabel || "";
+  currentRenderedTokens = clonedTokens;
   if (printViewBtn) {
     printViewBtn.disabled = !currentRenderedText;
   }
   updatePrintSummaryHeader();
   if (studyPlainSentence) {
-    studyPlainSentence.textContent = currentRenderedText;
+    renderStudyPlainSentence(currentRenderedText, clonedTokens);
   }
-
-  const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
-  const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
 
   document.getElementById("en-pattern").textContent = viewData.pattern;
 
@@ -2651,14 +3803,20 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
     restoreExpandedChunkStates(chunksContainer, savedExpandedChunks);
   }
 
-  // 音声読み上げプレイヤーへ現在の英文・トップレベルチャンクを同期
+  // チャンク内テキストへカラオケ連動用の単語スパンを付与
+  annotateChunksWithSpeechWords(chunksContainer, clonedTokens);
+
+  // 音声読み上げプレイヤーへ現在の英文・意味のかたまりチャンクを同期
   if (speechPlayer) {
-    speechPlayer.setContent(fullText, extractSpeechChunks(chunksContainer, displayChunks));
+    const prosodyChunks = buildProsodyChunks(displayChunks, clonedTokens);
+    const fullSpeech = buildFullSpeechContent(clonedTokens, fullText);
+    speechPlayer.setContent(fullSpeech.text, prosodyChunks, fullSpeech.words);
   }
 
-  // 日本語訳エリアを現在の解釈・チャンク構造へ連動（キャッシュ済みなら即表示・折りたたみ状態を維持）
+  // 日本語訳エリアを現在の解釈・チャンク構造へ連動（キャッシュ済みなら閉じた状態で復元・タブ切替時は開閉状態を維持）
   prepareTranslationForInterpretation(viewData, fullText, displayChunks, interpretationLabel, {
-    preserveCollapsed: preserveViewState
+    preserveCollapsed: preserveViewState,
+    tokens: clonedTokens
   });
 
   // 文法網羅チェッカー（13項目）の描画
@@ -2742,6 +3900,7 @@ function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
           renderEnglishInterpretation(item, data.text, interpLabel, {
             preserveViewState: true
           });
+          saveCurrentParagraphSentenceState();
         });
         btnGroup.appendChild(btn);
       });
