@@ -26,11 +26,50 @@ function getChunkBorderClasses(coordGroup = null, apposGroup = null) {
     return classes.join(" ");
 }
 
+// チャンクがカバーする非句読点トークンID配列を抽出するヘルパー
+function getChunkTokenIds(chunk, validTokenIds = null) {
+    if (!chunk || typeof chunk !== "object") return [];
+    const hasRange = Number.isFinite(chunk.start) && Number.isFinite(chunk.end);
+    if (hasRange) {
+        if (Array.isArray(validTokenIds) && validTokenIds.length > 0) {
+            return validTokenIds.filter((id) => id >= chunk.start && id <= chunk.end);
+        }
+        const ids = [];
+        for (let i = chunk.start; i <= chunk.end; i++) {
+            ids.push(i);
+        }
+        return ids;
+    }
+    if (Array.isArray(chunk.sub_chunks) && chunk.sub_chunks.length > 0) {
+        const idSet = new Set();
+        chunk.sub_chunks.forEach((sc) => {
+            getChunkTokenIds(sc, validTokenIds).forEach((id) => idSet.add(id));
+        });
+        return Array.from(idSet).sort((a, b) => a - b);
+    }
+    return [];
+}
+
+function applyChunkHlAttrs(el, chunk, validTokenIds = null, kind = "chunk") {
+    if (!el || !chunk) return;
+    const ids = getChunkTokenIds(chunk, validTokenIds);
+    if (ids.length > 0) {
+        el.dataset.hlIds = ids.join(",");
+        el.dataset.hlKind = kind;
+        el.classList.add("chunk-hl-item");
+    }
+}
+
 // 1つのインライン要素（先行詞や節内のチャンクチップ）を生成するヘルパー
-function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null) {
+function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null, hlIds = "") {
     const chip = document.createElement("div");
     const borderCls = getChunkBorderClasses(coordGroup, apposGroup);
     chip.className = `inline-chunk-item ${colorClass}${borderCls ? " " + borderCls : ""}`;
+    if (hlIds) {
+        chip.dataset.hlIds = hlIds;
+        chip.dataset.hlKind = "leaf";
+        chip.classList.add("chunk-hl-item");
+    }
     chip.innerHTML = `
     <span class="inline-chunk-text">${escapeHtml(text)}</span>
     <span class="chunk-role">${escapeHtml(roleLabel)}</span>
@@ -39,7 +78,7 @@ function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, a
 }
 
 // 修飾節・従属節の内部要素を、同じ節内の要素および並列要素同士が同じグレー（外側が濃いグレー、内側が薄いグレー）になるよう展開するヘルパー
-export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0) {
+export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null) {
     const coordGrayMap = computeCoordGroupGrayMap(subChunkList, currentGrayLevel);
 
     subChunkList.forEach((item, idx) => {
@@ -69,7 +108,8 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const groupLv = clampGrayLevel(itemGrayLevel);
                 const groupWrap = document.createElement("div");
                 groupWrap.className = `coord-block-group m-shade-${groupLv}${itemBorderSuffix}`;
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv);
+                applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv, validTokenIds);
                 container.appendChild(groupWrap);
             } else if (hasAdnominalModifierSubChunk(item)) {
                 // 節内の要素が「先行詞 + 関係詞節/前置詞句」等を持つ場合
@@ -81,6 +121,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const targetContainer = wrapInCoordBox ? document.createElement("div") : container;
                 if (wrapInCoordBox) {
                     targetContainer.className = `coord-block-group ${forceGrayScale ? headShadeClass : `role-${safeRole}`}${itemBorderSuffix}`;
+                    applyChunkHlAttrs(targetContainer, item, validTokenIds, "group");
                 }
                 let hasAppendedSub = false;
                 item.sub_chunks.forEach((sub, subIdx) => {
@@ -103,7 +144,8 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                             const antWrap = document.createElement("div");
                             antWrap.className = `mod-clause-group ${antColor}${subBorderCls ? " " + subBorderCls : ""}`;
-                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv);
+                            applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
+                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv, validTokenIds);
                             const antRoleBadge = document.createElement("span");
                             antRoleBadge.className = "chunk-role";
                             antRoleBadge.textContent = antLabel;
@@ -111,7 +153,14 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             targetContainer.appendChild(antWrap);
                         } else {
                             targetContainer.appendChild(
-                                createInlineChunkChip(sub.text, antLabel, antColor, sub.coord_group, sub.appos_group)
+                                createInlineChunkChip(
+                                    sub.text,
+                                    antLabel,
+                                    antColor,
+                                    sub.coord_group,
+                                    sub.appos_group,
+                                    getChunkTokenIds(sub, validTokenIds).join(",")
+                                )
                             );
                         }
                         hasAppendedSub = true;
@@ -127,10 +176,11 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         groupWrap.className = isApposSub
                             ? `mod-clause-group role-同格${subBorderCls ? " " + subBorderCls : ""}`
                             : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
+                        applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                         if (hasAdnominalModifierSubChunk(sub)) {
-                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv);
+                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds);
                         } else {
-                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
+                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds);
                         }
                         if (isApposSub || Boolean(sub.clause_type)) {
                             const subRoleBadge = document.createElement("span");
@@ -150,7 +200,14 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             ? "role-同格"
                             : `m-shade-${clampGrayLevel(subLv)}`;
                         targetContainer.appendChild(
-                            createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group, sub.appos_group)
+                            createInlineChunkChip(
+                                sub.text,
+                                getChunkDisplayRoleText(sub, true),
+                                subColorClass,
+                                sub.coord_group,
+                                sub.appos_group,
+                                getChunkTokenIds(sub, validTokenIds).join(",")
+                            )
                         );
                         hasAppendedSub = true;
                     }
@@ -182,7 +239,8 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 } else {
                     groupWrap.className = `mod-clause-group m-shade-${subLv}${itemBorderSuffix}`;
                 }
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv);
+                applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv, validTokenIds);
                 const showGroupRoleBadge =
                     (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) ||
                     (isMainSkeletonGroup && !isApposGroup) ||
@@ -211,14 +269,21 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 ? "role-同格"
                 : (forceGrayScale || isModRole ? itemShadeClass : `role-${safeRole}`);
             container.appendChild(
-                createInlineChunkChip(item.text, roleLabel, colorClass, item.coord_group, item.appos_group)
+                createInlineChunkChip(
+                    item.text,
+                    roleLabel,
+                    colorClass,
+                    item.coord_group,
+                    item.appos_group,
+                    getChunkTokenIds(item, validTokenIds).join(",")
+                )
             );
         }
     });
 }
 
 // チャンク要素（展開ボタン付き・本文の核となるSVOC以外は階層ごとのグレー統一・並列要素同士は同色枠線）を生成する関数
-export function createChunkElement(chunk, coordGrayMap = null) {
+export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null) {
     const div = document.createElement("div");
     const safeRole = getSafeRoleClassName(chunk.role);
     const isMod = safeRole === "M" || safeRole === "関係詞" || safeRole === "間接疑問";
@@ -243,6 +308,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
         div.className = `chunk-box chunk-nested ${boxRoleClass}${shadeClass}${borderSuffix}`;
         if (chunk.start !== undefined) div.dataset.chunkStart = String(chunk.start);
         if (chunk.end !== undefined) div.dataset.chunkEnd = String(chunk.end);
+        applyChunkHlAttrs(div, chunk, validTokenIds, "nested");
         const isAdnominal = hasAdnominalModifierSubChunk(chunk);
         const headerRoleLabel = getChunkDisplayRoleText(
             chunk,
@@ -290,7 +356,8 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                         const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
                         const antWrap = document.createElement("div");
                         antWrap.className = `mod-clause-group ${antColorClass}${subBorderCls ? " " + subBorderCls : ""}`;
-                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel);
+                        applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
+                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel, validTokenIds);
                         const antRoleBadge = document.createElement("span");
                         antRoleBadge.className = "chunk-role";
                         antRoleBadge.textContent = antLabel;
@@ -298,7 +365,14 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                         subContainer.appendChild(antWrap);
                     } else {
                         subContainer.appendChild(
-                            createInlineChunkChip(sub.text, antLabel, antColorClass, sub.coord_group, sub.appos_group)
+                            createInlineChunkChip(
+                                sub.text,
+                                antLabel,
+                                antColorClass,
+                                sub.coord_group,
+                                sub.appos_group,
+                                getChunkTokenIds(sub, validTokenIds).join(",")
+                            )
                         );
                     }
                     hasAppendedAny = true;
@@ -315,10 +389,11 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                     groupWrap.className = isApposSub
                         ? `mod-clause-group role-同格${subBorderCls ? " " + subBorderCls : ""}`
                         : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
+                    applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                     if (hasAdnominalModifierSubChunk(sub)) {
-                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv);
+                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds);
                     } else {
-                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv);
+                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds);
                     }
                     if (isApposSub || Boolean(sub.clause_type)) {
                         const subRoleBadge = document.createElement("span");
@@ -338,7 +413,14 @@ export function createChunkElement(chunk, coordGrayMap = null) {
                         ? "role-同格"
                         : `m-shade-${clampGrayLevel(subLv)}`;
                     subContainer.appendChild(
-                        createInlineChunkChip(sub.text, getChunkDisplayRoleText(sub, true), subColorClass, sub.coord_group, sub.appos_group)
+                        createInlineChunkChip(
+                            sub.text,
+                            getChunkDisplayRoleText(sub, true),
+                            subColorClass,
+                            sub.coord_group,
+                            sub.appos_group,
+                            getChunkTokenIds(sub, validTokenIds).join(",")
+                        )
                     );
                     hasAppendedAny = true;
                 }
@@ -346,7 +428,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
         } else {
             // 名詞節・副詞節・分詞構文・付帯状況などの内部展開（主節直下の並列述部・並列節コンテナ内部は核となるSVOCカラーを維持）
             const useGrayForInner = !isCoordContainer && (isMod || Boolean(chunk.clause_type));
-            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel);
+            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel, validTokenIds);
         }
 
         const toggleBtn = headerDiv.querySelector(".chunk-toggle-btn");
@@ -360,6 +442,7 @@ export function createChunkElement(chunk, coordGrayMap = null) {
         div.appendChild(subContainer);
     } else {
         div.className = `chunk-box ${boxRoleClass}${shadeClass}${borderSuffix}`;
+        applyChunkHlAttrs(div, chunk, validTokenIds, "leaf");
         const typeLabel = getChunkDisplayRoleText(chunk, true);
         div.innerHTML = `
       <span class="chunk-text">${escapeHtml(chunk.text)}</span>
@@ -370,8 +453,11 @@ export function createChunkElement(chunk, coordGrayMap = null) {
 }
 
 // チャンク一覧の描画
-export function renderChunks(chunksContainer, displayChunks) {
+export function renderChunks(chunksContainer, displayChunks, tokens = null) {
     if (!chunksContainer) return;
+    const validTokenIds = Array.isArray(tokens)
+        ? tokens.filter((t) => t.pos !== "PUNCT").map((t) => t.id)
+        : null;
     const topCoordGrayMap = computeCoordGroupGrayMap(displayChunks, 2);
     chunksContainer.innerHTML = "";
     displayChunks.forEach((chunk, idx) => {
@@ -381,21 +467,203 @@ export function renderChunks(chunksContainer, displayChunks) {
             eqSep.textContent = "＝";
             chunksContainer.appendChild(eqSep);
         }
-        chunksContainer.appendChild(createChunkElement(chunk, topCoordGrayMap));
+        chunksContainer.appendChild(createChunkElement(chunk, topCoordGrayMap, validTokenIds));
     });
 }
 
+// トークン比較用の正規化ヘルパー
+function normalizeMatchWord(str) {
+    return String(str || "")
+        .toLowerCase()
+        .replace(/[’‘]/g, "'")
+        .replace(/^[,.;:!?()[\]{}—–―"“”]+|[,.;:!?()[\]{}—–―"“”]+$/g, "");
+}
+
+// フレーズ断片を照合用の単語列へ分解するヘルパー
+function splitGrammarPhraseWords(segment) {
+    let cleaned = String(segment || "").trim();
+    if (!cleaned) return [];
+    if (cleaned.startsWith("(") && cleaned.endsWith(")")) {
+        cleaned = cleaned.slice(1, -1);
+    }
+    cleaned = cleaned
+        .replace(/\[[^\]]*\]/g, " ")
+        .replace(/\([^)]*\)/g, " ")
+        .replace(/[^\x20-\x7e’‘']/g, " ")
+        .replace(/[+—–―,;:"“”!?]/g, " ");
+    return cleaned
+        .split(/\s+/)
+        .map(normalizeMatchWord)
+        .filter(Boolean);
+}
+
+// 単語列の連続一致候補（validTokens上のインデックス配列の配列）を取得
+function findContiguousMatches(words, normTokens, startIdx) {
+    const matches = [];
+    if (words.length === 0) return matches;
+    const limit = normTokens.length - words.length;
+    for (let i = startIdx; i <= limit; i++) {
+        let ok = true;
+        for (let k = 0; k < words.length; k++) {
+            if (normTokens[i + k] !== words[k]) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            const idxs = [];
+            for (let k = 0; k < words.length; k++) idxs.push(i + k);
+            matches.push(idxs);
+        }
+    }
+    return matches;
+}
+
+// 間に副詞等が挟まる述語・倒置表現向けの順序付き最小スパン一致を取得
+function findSubsequenceMatch(words, normTokens, startIdx, usedPositions, maxGap = 6) {
+    if (words.length < 2) return null;
+    let best = null;
+    for (let i = startIdx; i < normTokens.length; i++) {
+        if (normTokens[i] !== words[0]) continue;
+        const idxs = [i];
+        let cursor = i;
+        let ok = true;
+        for (let w = 1; w < words.length; w++) {
+            let found = -1;
+            const limit = Math.min(normTokens.length - 1, cursor + 1 + maxGap);
+            for (let j = cursor + 1; j <= limit; j++) {
+                if (normTokens[j] === words[w]) {
+                    found = j;
+                    break;
+                }
+            }
+            if (found === -1) {
+                ok = false;
+                break;
+            }
+            idxs.push(found);
+            cursor = found;
+        }
+        if (!ok) continue;
+        const span = idxs[idxs.length - 1] - idxs[0];
+        const isUnused = !usedPositions.has(idxs[0]);
+        if (
+            !best ||
+            (isUnused && !best.isUnused) ||
+            (isUnused === best.isUnused && span < best.span)
+        ) {
+            best = { idxs, span, isUnused };
+        }
+    }
+    return best ? best.idxs : null;
+}
+
+// 文法チェッカーの各検出テキストから対応するトークンID配列を汎用的に抽出する
+function resolveGrammarItemTokenIds(itemText, validTokens, normTokens, usedPositions) {
+    if (!itemText || validTokens.length === 0) return [];
+    const str = String(itemText);
+
+    // 末尾の `: "..."` を最優先（先行詞や親動詞の引用符と区別）、無ければ先頭の `"..."` を対象とする
+    let targetPhrase = "";
+    const trailingQuoteMatch = str.match(/:\s*"([^"]+)"\s*$/);
+    if (trailingQuoteMatch) {
+        targetPhrase = trailingQuoteMatch[1];
+    } else {
+        const firstQuoteMatch = str.match(/"([^"]+)"/);
+        if (firstQuoteMatch) {
+            targetPhrase = firstQuoteMatch[1];
+        }
+    }
+
+    if (!targetPhrase) {
+        if (str.includes("There構文")) {
+            return validTokens
+                .filter((t) => t.dep === "expl" && String(t.lemma || t.text).toLowerCase() === "there")
+                .map((t) => t.id);
+        }
+        if (str.includes("強調構文")) {
+            return validTokens
+                .filter((t) => String(t.svocm || "").includes("強調部分"))
+                .map((t) => t.id);
+        }
+        return [];
+    }
+
+    const segments = targetPhrase
+        .split(/\.{2,}|…/)
+        .map(splitGrammarPhraseWords)
+        .filter((seg) => seg.length > 0);
+    if (segments.length === 0) return [];
+
+    let matchedIdxs = null;
+
+    if (segments.length === 1) {
+        const words = segments[0];
+        const contig = findContiguousMatches(words, normTokens, 0);
+        if (contig.length > 0) {
+            matchedIdxs = contig.find((idxs) => !usedPositions.has(idxs[0])) || contig[0];
+        } else {
+            matchedIdxs = findSubsequenceMatch(words, normTokens, 0, usedPositions);
+        }
+    } else {
+        const firstCandidates = findContiguousMatches(segments[0], normTokens, 0);
+        const orderedFirst = [
+            ...firstCandidates.filter((idxs) => !usedPositions.has(idxs[0])),
+            ...firstCandidates.filter((idxs) => usedPositions.has(idxs[0]))
+        ];
+        for (const firstIdxs of orderedFirst) {
+            const combined = [...firstIdxs];
+            let cursor = firstIdxs[firstIdxs.length - 1] + 1;
+            let allFound = true;
+            for (let s = 1; s < segments.length; s++) {
+                const segMatches = findContiguousMatches(segments[s], normTokens, cursor);
+                let picked = segMatches.length > 0 ? segMatches[0] : null;
+                if (!picked) {
+                    picked = findSubsequenceMatch(segments[s], normTokens, cursor, usedPositions);
+                }
+                if (!picked) {
+                    allFound = false;
+                    break;
+                }
+                combined.push(...picked);
+                cursor = picked[picked.length - 1] + 1;
+            }
+            if (allFound) {
+                matchedIdxs = combined;
+                break;
+            }
+        }
+    }
+
+    if (!matchedIdxs || matchedIdxs.length === 0) return [];
+    usedPositions.add(matchedIdxs[0]);
+    const idSet = new Set(matchedIdxs.map((idx) => validTokens[idx].id));
+    return Array.from(idSet).sort((a, b) => a - b);
+}
+
 // 文法網羅チェッカー（13項目）の描画
-export function renderGrammarCheckTable(grammarBody, grammarCheckList) {
+export function renderGrammarCheckTable(grammarBody, grammarCheckList, tokens = null) {
     if (!grammarBody) return;
     grammarBody.innerHTML = "";
     const checkList = Array.isArray(grammarCheckList) ? grammarCheckList : [];
+    const validTokens = Array.isArray(tokens)
+        ? tokens.filter((t) => t.pos !== "PUNCT")
+        : [];
+    const normTokens = validTokens.map((t) => normalizeMatchWord(t.text));
+
     checkList.forEach((row) => {
         const tr = document.createElement("tr");
         tr.className = row.detected ? "grammar-row-active" : "grammar-row-inactive";
+        const usedPositions = new Set();
         const itemsHtml = (row.items || []).map((it) => {
-            const cls = row.detected ? "grammar-detected-item" : "grammar-none-item";
-            return `<div class="${cls}">${escapeHtml(it)}</div>`;
+            if (!row.detected) {
+                return `<div class="grammar-none-item">${escapeHtml(it)}</div>`;
+            }
+            const hlIds = resolveGrammarItemTokenIds(it, validTokens, normTokens, usedPositions);
+            if (hlIds.length > 0) {
+                return `<div class="grammar-detected-item grammar-hl-item" data-hl-ids="${hlIds.join(",")}" data-hl-kind="grammar" role="button" tabindex="0">${escapeHtml(it)}</div>`;
+            }
+            return `<div class="grammar-detected-item">${escapeHtml(it)}</div>`;
         }).join("");
         tr.innerHTML = `
       <td><span class="grammar-cat-badge">${escapeHtml(row.category)}</span></td>
@@ -412,6 +680,12 @@ export function renderTokensTable(tbody, tokens) {
     tbody.innerHTML = "";
     tokens.forEach((t) => {
         const tr = document.createElement("tr");
+        if (t.pos !== "PUNCT") {
+            tr.className = "token-hl-row";
+            tr.dataset.hlIds = String(t.id);
+            tr.dataset.tokenId = String(t.id);
+            tr.dataset.hlKind = "token";
+        }
         tr.innerHTML = `
       <td><strong>${escapeHtml(t.text)}</strong></td>
       <td>${escapeHtml(t.lemma)}</td>

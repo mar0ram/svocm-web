@@ -349,7 +349,8 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       label: token.text,
       role: token.svocm,
       inModClause,
-      grayLevel
+      grayLevel,
+      tokenIds: [token.id]
     };
   }
 
@@ -358,13 +359,22 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const x = (nodes[0].x + nodes[nodes.length - 1].x) / 2;
     const isModNode = inModClause || nodes.every((n) => n.inModClause);
     const gLevel = Math.max(grayLevel || 0, ...nodes.map((n) => n.grayLevel || 0));
+    const mergedIdSet = new Set();
+    nodes.forEach((n) => {
+      if (Array.isArray(n.tokenIds)) {
+        n.tokenIds.forEach((id) => mergedIdSet.add(id));
+      } else if (Array.isArray(n.tokens)) {
+        n.tokens.forEach((t) => mergedIdSet.add(t.id));
+      }
+    });
     const parent = {
       x,
       level,
       label,
       role: role || "Phrase",
       inModClause: isModNode,
-      grayLevel: gLevel
+      grayLevel: gLevel,
+      tokenIds: Array.from(mergedIdSet).sort((a, b) => a - b)
     };
     mergeEdges.push({ parent, children: nodes });
     mergeNodes.push(parent);
@@ -1458,12 +1468,14 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const py = getNodeY(parent);
     const cx = child.x;
     const cy = getNodeY(child);
+    const childIdsAttr = Array.isArray(child.tokenIds) ? child.tokenIds.join(",") : "";
+    const parentIdsAttr = Array.isArray(parent.tokenIds) ? parent.tokenIds.join(",") : "";
     if (controlLevel === null) {
-      svgContent += `<line x1="${px}" y1="${py}" x2="${cx}" y2="${cy}" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
+      svgContent += `<line class="tree-hl-edge" data-hl-ids="${childIdsAttr}" data-hl-parent-ids="${parentIdsAttr}" x1="${px}" y1="${py}" x2="${cx}" y2="${cy}" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
     } else {
       const qx = (px + cx) / 2;
       const qy = treeBaseY - controlLevel * levelStepY;
-      svgContent += `<path d="M ${px} ${py} Q ${qx} ${qy} ${cx} ${cy}" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
+      svgContent += `<path class="tree-hl-edge" data-hl-ids="${childIdsAttr}" data-hl-parent-ids="${parentIdsAttr}" d="M ${px} ${py} Q ${qx} ${qy} ${cx} ${cy}" fill="none" stroke="#475569" stroke-width="2" stroke-linecap="round" />`;
     }
   });
 
@@ -1497,9 +1509,12 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const textWidth = calcSvgTextWidth(labelText, 11);
     const pillW = Math.max(textWidth + 28, 46);
     const pillH = 24;
+    const nodeIdsAttr = Array.isArray(node.tokenIds) ? node.tokenIds.join(",") : "";
 
-    svgContent += `<rect x="${nx - pillW / 2}" y="${ny - pillH / 2}" width="${pillW}" height="${pillH}" rx="${pillH / 2}" ry="${pillH / 2}" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
+    svgContent += `<g class="tree-hl-item tree-hl-node" data-hl-ids="${nodeIdsAttr}" data-hl-kind="node">`;
+    svgContent += `<rect class="tree-node-pill" x="${nx - pillW / 2}" y="${ny - pillH / 2}" width="${pillW}" height="${pillH}" rx="${pillH / 2}" ry="${pillH / 2}" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
     svgContent += `<text x="${nx}" y="${ny + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${st.text}">${escapeHtml(labelText)}</text>`;
+    svgContent += `</g>`;
   });
 
   // (C) チャンクの囲み枠と下部ラベルを描画（背景は階層グレー/SVOC維持、並列・同格グループは枠線色のみ統一）
@@ -1511,8 +1526,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const x = grp.leftX - 6;
     const w = (grp.rightX - grp.leftX) + 12;
     const h = boxBottomY - boxTopY;
+    const grpIdsAttr = grp.tokens.map((t) => t.id).join(",");
 
-    svgContent += `<rect x="${x}" y="${boxTopY}" width="${w}" height="${h}" rx="8" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
+    svgContent += `<g class="tree-hl-item tree-hl-group" data-hl-ids="${grpIdsAttr}" data-hl-kind="group">`;
+    svgContent += `<rect class="tree-group-box" x="${x}" y="${boxTopY}" width="${w}" height="${h}" rx="8" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
 
     if (grp.role !== "Other") {
       const badgeLabel = grp.displayRole || grp.role;
@@ -1520,9 +1537,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const badgeH = 20;
       const bx = x + w / 2 - badgeW / 2;
       const by = boxBottomY - badgeH / 2 + 2;
-      svgContent += `<rect x="${bx}" y="${by}" width="${badgeW}" height="${badgeH}" rx="6" fill="${st.badge}" />`;
+      svgContent += `<rect class="tree-group-badge" x="${bx}" y="${by}" width="${badgeW}" height="${badgeH}" rx="6" fill="${st.badge}" />`;
       svgContent += `<text x="${x + w / 2}" y="${by + 14}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ffffff">${escapeHtml(badgeLabel)}</text>`;
     }
+    svgContent += `</g>`;
   });
 
   // (C2) 従属節・関係詞節・分詞構文・分詞句・並列コンテナをまとめる下部アンダーブラケットを描画
@@ -1542,21 +1560,35 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const bracketY = boxBottomY + 30 * depth;
     const legTopY = bracketY - 12;
 
-    svgContent += `<path d="M ${x1} ${legTopY} L ${x1} ${bracketY} L ${x2} ${bracketY} L ${x2} ${legTopY}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" />`;
+    const brIdSet = new Set();
+    br.subGroupIndices.forEach((gi) => {
+      if (groups[gi] && Array.isArray(groups[gi].tokens)) {
+        groups[gi].tokens.forEach((t) => brIdSet.add(t.id));
+      }
+    });
+    const brIdsAttr = Array.from(brIdSet).sort((a, b) => a - b).join(",");
+
+    svgContent += `<g class="tree-hl-item tree-hl-bracket" data-hl-ids="${brIdsAttr}" data-hl-kind="bracket">`;
+    svgContent += `<path class="tree-bracket-path" d="M ${x1} ${legTopY} L ${x1} ${bracketY} L ${x2} ${bracketY} L ${x2} ${legTopY}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" />`;
     const bText = br.label || `${br.role} (節)`;
     const bw = Math.max(calcSvgTextWidth(bText, 11) + 24, 58);
     const bh = 22;
-    svgContent += `<rect x="${midX - bw / 2}" y="${bracketY - bh / 2}" width="${bw}" height="${bh}" rx="8" fill="${st.badge}" />`;
+    svgContent += `<rect class="tree-bracket-badge" x="${midX - bw / 2}" y="${bracketY - bh / 2}" width="${bw}" height="${bh}" rx="8" fill="${st.badge}" />`;
     svgContent += `<text x="${midX}" y="${bracketY + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">${escapeHtml(bText)}</text>`;
+    svgContent += `</g>`;
   });
 
   // (D) 1行の英単語と、その下の品詞を描画
   validTokens.forEach((t) => {
     const cx = tokenCenterX[t.id];
+    const w = tokenBoxWidth[t.id] || 72;
     const posLabel = getPosLabel(t);
 
+    svgContent += `<g class="tree-hl-item tree-hl-token" data-hl-ids="${t.id}" data-hl-kind="token" data-token-id="${t.id}">`;
+    svgContent += `<rect class="tree-token-hit" x="${cx - w / 2}" y="${boxTopY + 4}" width="${w}" height="${boxBottomY - boxTopY - 14}" rx="6" fill="transparent" />`;
     svgContent += `<text x="${cx}" y="${wordY}" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(t.text)}</text>`;
     svgContent += `<text x="${cx}" y="${posY}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569">${escapeHtml(posLabel)}</text>`;
+    svgContent += `</g>`;
   });
 
   const svg = `<svg width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${svgWidth} ${svgHeight}" xmlns="http://www.w3.org/2000/svg" style="display: block; margin: 0 auto;">${svgContent}</svg>`;
