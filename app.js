@@ -1685,7 +1685,13 @@ function applySpeechWordProgress(progress) {
   clearSpeechWordProgress();
   if (!progress || isPrintPreviewMode) return;
 
-  const activeId = Number.isInteger(progress.activeTokenId) ? progress.activeTokenId : null;
+  const activeIds =
+    Array.isArray(progress.activeTokenIds) && progress.activeTokenIds.length > 0
+      ? progress.activeTokenIds.filter((id) => Number.isInteger(id))
+      : Number.isInteger(progress.activeTokenId)
+        ? [progress.activeTokenId]
+        : [];
+  const activeSet = new Set(activeIds);
   const spokenSet = new Set(
     Array.isArray(progress.spokenTokenIds) ? progress.spokenTokenIds : []
   );
@@ -1694,7 +1700,7 @@ function applySpeechWordProgress(progress) {
     if (studyPlainSentence) {
       studyPlainSentence.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
         const tid = Number(el.dataset.tokenId);
-        if (activeId !== null && tid === activeId) {
+        if (activeSet.has(tid)) {
           el.classList.add("is-speech-word-active");
         } else if (spokenSet.has(tid)) {
           el.classList.add("is-speech-word-spoken");
@@ -1708,7 +1714,7 @@ function applySpeechWordProgress(progress) {
   if (chunksContainer) {
     chunksContainer.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
       const tid = Number(el.dataset.tokenId);
-      if (activeId !== null && tid === activeId) {
+      if (activeSet.has(tid)) {
         el.classList.add("is-speech-word-active");
       } else if (spokenSet.has(tid)) {
         el.classList.add("is-speech-word-spoken");
@@ -1722,14 +1728,14 @@ function applySpeechWordProgress(progress) {
     if (treeContainer) {
       treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
         const tid = Number(el.dataset.tokenId);
-        if (activeId !== null && tid === activeId) {
+        if (activeSet.has(tid)) {
           el.classList.add("is-speech-word-active");
         } else if (spokenSet.has(tid)) {
           el.classList.add("is-speech-word-spoken");
         }
       });
-      if (progress.mode === "full" && activeId !== null) {
-        scrollTreeToHighlight(new Set([activeId]));
+      if (progress.mode === "full" && activeSet.size > 0) {
+        scrollTreeToHighlight(activeSet);
       }
     }
   }
@@ -1748,6 +1754,12 @@ speechPlayer = initSpeechPlayer({
   voiceSelect: speechVoiceSelect,
   loopCheckbox: speechLoopCb,
   statusEl: speechStatusText,
+  apiBaseUrl: API_BASE_URL,
+  getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
+  onAuthRequired: () => {
+    sessionStorage.removeItem("svocm_api_token");
+    if (authModal) authModal.classList.remove("hidden");
+  },
   onActiveChunkChange: (chunkInfo) => {
     activeSpeechChunk = chunkInfo || null;
     applySpeechHighlight(activeSpeechChunk);
