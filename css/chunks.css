@@ -8,12 +8,18 @@
 }
 
 .pattern-badge {
-    background: var(--text-body);
-    color: #ffffff;
-    padding: 6px 16px;
-    border-radius: var(--radius-md);
-    font-weight: 700;
-    font-size: 1.1rem;
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--border-base);
+    border-left: 3.5px solid var(--text-secondary);
+    padding: 5px 14px;
+    border-radius: var(--radius-sm);
+    font-weight: 800;
+    font-size: 1.04rem;
+    letter-spacing: 0.01em;
+    line-height: 1.35;
 }
 
 /* タフ文・形式主語などの解釈切り替えタブ */

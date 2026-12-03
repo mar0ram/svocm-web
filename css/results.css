@@ -652,6 +652,9 @@ details[open]>.collapsible-summary::after {
 .secondary-btn.speech-toggle-trigger-btn,
 .secondary-btn.study-mode-trigger-btn,
 .secondary-btn.print-view-trigger-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 6px 13px;
     font-size: 0.85rem;
     white-space: nowrap;
@@ -659,13 +662,157 @@ details[open]>.collapsible-summary::after {
 
 .secondary-btn.speech-toggle-trigger-btn.is-active,
 .secondary-btn.study-mode-trigger-btn.is-active {
-    background: var(--primary);
-    border-color: var(--primary);
-    color: #ffffff;
+    background: linear-gradient(180deg, #fffef9 0%, #fcf6e3 100%);
+    border-color: #d6b87c;
+    color: var(--text-primary);
+    font-weight: 700;
+    box-shadow:
+        0 0 0 1px rgba(214, 184, 124, 0.2),
+        0 0 12px rgba(234, 179, 8, 0.22),
+        0 0 22px rgba(245, 198, 92, 0.14),
+        inset 0 0 8px rgba(254, 243, 199, 0.72);
+    animation: toggle-btn-soft-glow 3.2s ease-in-out infinite;
+}
+
+.secondary-btn.speech-toggle-trigger-btn.is-active:hover:not(:disabled),
+.secondary-btn.study-mode-trigger-btn.is-active:hover:not(:disabled) {
+    background: linear-gradient(180deg, #ffffff 0%, #faf1d6 100%);
+    border-color: #c8a258;
+}
+
+.secondary-btn.speech-toggle-trigger-btn.is-active::before,
+.secondary-btn.study-mode-trigger-btn.is-active::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #d99b26;
+    box-shadow:
+        0 0 5px rgba(217, 155, 38, 0.75),
+        0 0 0 2.5px rgba(234, 179, 8, 0.18);
+    flex-shrink: 0;
 }
 
 .secondary-btn.speech-toggle-trigger-btn.is-speaking {
-    box-shadow: 0 0 0 2px rgba(28, 25, 23, 0.22);
+    background: linear-gradient(180deg, #f8fdfc 0%, #ebf7f6 100%);
+    border-color: #6aa8a6;
+    box-shadow:
+        0 0 0 1px rgba(43, 122, 120, 0.18),
+        0 0 12px rgba(43, 122, 120, 0.22),
+        0 0 22px rgba(43, 122, 120, 0.12),
+        inset 0 0 8px rgba(204, 236, 234, 0.65);
+    animation: toggle-btn-speaking-glow 2.4s ease-in-out infinite;
+}
+
+.secondary-btn.speech-toggle-trigger-btn.is-speaking:hover:not(:disabled) {
+    background: linear-gradient(180deg, #ffffff 0%, #e1f3f1 100%);
+    border-color: #2b7a78;
+}
+
+.secondary-btn.speech-toggle-trigger-btn.is-speaking::before {
+    background: #2b7a78;
+    box-shadow:
+        0 0 6px rgba(43, 122, 120, 0.75),
+        0 0 0 2.5px rgba(43, 122, 120, 0.2);
+}
+
+@keyframes toggle-btn-soft-glow {
+    0%,
+    100% {
+        box-shadow:
+            0 0 0 1px rgba(214, 184, 124, 0.18),
+            0 0 9px rgba(234, 179, 8, 0.16),
+            0 0 18px rgba(245, 198, 92, 0.1),
+            inset 0 0 7px rgba(254, 243, 199, 0.62);
+    }
+    50% {
+        box-shadow:
+            0 0 0 1px rgba(214, 184, 124, 0.26),
+            0 0 14px rgba(234, 179, 8, 0.28),
+            0 0 26px rgba(245, 198, 92, 0.18),
+            inset 0 0 10px rgba(254, 243, 199, 0.85);
+    }
+}
+
+@keyframes toggle-btn-speaking-glow {
+    0%,
+    100% {
+        box-shadow:
+            0 0 0 1px rgba(43, 122, 120, 0.16),
+            0 0 9px rgba(43, 122, 120, 0.16),
+            0 0 18px rgba(43, 122, 120, 0.09),
+            inset 0 0 7px rgba(204, 236, 234, 0.55);
+    }
+    50% {
+        box-shadow:
+            0 0 0 1px rgba(43, 122, 120, 0.25),
+            0 0 14px rgba(43, 122, 120, 0.28),
+            0 0 26px rgba(43, 122, 120, 0.16),
+            inset 0 0 10px rgba(204, 236, 234, 0.78);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .secondary-btn.speech-toggle-trigger-btn.is-active,
+    .secondary-btn.study-mode-trigger-btn.is-active,
+    .secondary-btn.speech-toggle-trigger-btn.is-speaking {
+        animation: none;
+    }
+}
+
+/* ボタン押下時の放射バースト演出（電球・花火風） */
+.btn-burst-overlay {
+    position: fixed;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 1200;
+}
+
+.btn-burst-ray {
+    fill: none;
+    stroke: #d99b26;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 0.55 1.6;
+    stroke-dashoffset: 0.56;
+    opacity: 0;
+    filter: drop-shadow(0 0 2.5px rgba(234, 179, 8, 0.45));
+    animation: btn-burst-ray-shoot 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation-delay: var(--burst-delay, 0ms);
+}
+
+.btn-burst-ray.is-sub {
+    stroke: #e4ba5d;
+    stroke-width: 1.6;
+}
+
+@keyframes btn-burst-ray-shoot {
+    0% {
+        stroke-dashoffset: 0.56;
+        opacity: 0;
+    }
+    18% {
+        stroke-dashoffset: 0.22;
+        opacity: 1;
+    }
+    50% {
+        stroke-dashoffset: -0.22;
+        opacity: 0.95;
+    }
+    82% {
+        stroke-dashoffset: -0.72;
+        opacity: 0.55;
+    }
+    100% {
+        stroke-dashoffset: -1.04;
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn-burst-overlay {
+        display: none !important;
+    }
 }
 
 .ai-correct-error-box {
@@ -975,10 +1122,32 @@ details[open]>.collapsible-summary::after {
     gap: 10px;
 }
 
-/* 全タブ共通のスライド楕円インジケーター（js/tab_pill.js：白ピル浮き出し） */
+/* 全タブ共通のスライド楕円インジケーター（js/tab_pill.js：白ピル浮き出し＋ゴム風船トラック） */
 .has-sliding-tab-pill {
     position: relative;
     isolation: isolate;
+    overflow: visible;
+}
+
+.has-sliding-tab-pill.has-balloon-track {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+
+.tab-pill-track-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.tab-pill-track-path {
+    fill: var(--bg-muted);
+    stroke: var(--border-light);
+    stroke-width: 1;
 }
 
 .tab-pill-indicator {
@@ -986,6 +1155,7 @@ details[open]>.collapsible-summary::after {
     top: 0;
     left: 0;
     z-index: 1;
+    box-sizing: border-box;
     border-radius: 999px;
     background: var(--bg-surface);
     border: 1px solid rgba(28, 25, 23, 0.08);
@@ -994,6 +1164,10 @@ details[open]>.collapsible-summary::after {
     opacity: 0;
     transform-origin: center center;
     will-change: transform, width, height;
+}
+
+.tab-pill-indicator.is-balloon-moving {
+    box-shadow: 0 3px 10px rgba(28, 25, 23, 0.14), 0 1px 3px rgba(28, 25, 23, 0.08);
 }
 
 .has-sliding-tab-pill > button {
@@ -1296,55 +1470,134 @@ body.study-mode-active[data-study-step="3"] #print-page-translation {
     gap: 8px;
 }
 
-.primary-btn.speech-play-btn {
-    padding: 6px 16px;
-    font-size: 0.85rem;
-    font-weight: 700;
-    white-space: nowrap;
-}
-
-.primary-btn.speech-play-btn.is-playing {
-    background: #44403c;
-    border-color: #44403c;
-}
-
-.primary-btn.speech-play-btn.is-playing:hover:not(:disabled) {
-    background: #292524;
-    border-color: #292524;
-}
-
-.primary-btn.speech-play-btn.is-paused {
-    background: var(--primary);
-    border-color: var(--primary);
-    box-shadow: 0 0 0 2px rgba(28, 25, 23, 0.16);
-}
-
-.primary-btn.speech-play-btn.is-paused:hover:not(:disabled) {
-    background: var(--primary-hover);
-    border-color: var(--primary-hover);
-}
-
-.secondary-btn.speech-stop-btn {
-    padding: 6px 13px;
-    font-size: 0.84rem;
-    font-weight: 700;
-    white-space: nowrap;
-    color: var(--text-secondary);
-    border-color: var(--border-base);
+.speech-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border-radius: 10px;
     background: var(--bg-surface);
+    border: 1px solid var(--border-base);
+    color: var(--text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.05);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.secondary-btn.speech-stop-btn:hover:not(:disabled) {
-    background: var(--danger-soft);
-    border-color: var(--danger-border);
-    color: var(--danger);
+.speech-icon-btn:hover:not(:disabled) {
+    background: var(--bg-subtle);
+    border-color: var(--border-strong);
 }
 
-.secondary-btn.speech-stop-btn:disabled {
+.speech-icon-btn:disabled {
     background: var(--bg-subtle);
     color: var(--text-faint);
     border-color: var(--border-light);
+    box-shadow: none;
     cursor: not-allowed;
+}
+
+.speech-icon {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+    display: block;
+    position: relative;
+    z-index: 1;
+}
+
+.speech-play-btn .speech-icon-pause,
+.speech-play-btn .speech-btn-spinner {
+    display: none;
+}
+
+.speech-play-btn.is-playing .speech-icon-play {
+    display: none;
+}
+
+.speech-play-btn.is-playing .speech-icon-pause {
+    display: block;
+    color: #2b7a78;
+}
+
+.speech-play-btn.is-paused .speech-icon-play {
+    display: block;
+    color: #2b7a78;
+}
+
+.speech-play-btn.is-loading .speech-icon-play,
+.speech-play-btn.is-loading .speech-icon-pause {
+    display: none;
+}
+
+.speech-play-btn.is-loading .speech-btn-spinner {
+    display: block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--border-base);
+    border-top-color: #2b7a78;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+    position: relative;
+    z-index: 1;
+}
+
+.speech-fuse-svg {
+    position: absolute;
+    inset: -1px;
+    width: calc(100% + 2px);
+    height: calc(100% + 2px);
+    pointer-events: none;
+    overflow: visible;
+    z-index: 2;
+}
+
+.speech-fuse-track,
+.speech-fuse-progress {
+    fill: none;
+    stroke-width: 2.2;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.speech-fuse-track {
+    stroke: rgba(43, 122, 120, 0.18);
+}
+
+.speech-fuse-progress {
+    stroke: #2b7a78;
+    stroke-linecap: round;
+    stroke-dasharray: 100 100;
+    stroke-dashoffset: calc(-1 * var(--speech-fuse-elapsed, 0));
+}
+
+.speech-play-btn.is-playing,
+.speech-play-btn.is-paused {
+    border-color: transparent;
+}
+
+.speech-play-btn.is-playing .speech-fuse-track,
+.speech-play-btn.is-paused .speech-fuse-track,
+.speech-play-btn.is-playing .speech-fuse-progress {
+    opacity: 1;
+}
+
+.speech-play-btn.is-paused .speech-fuse-progress {
+    opacity: 0.72;
+}
+
+.speech-stop-btn {
+    color: var(--text-secondary);
+}
+
+.speech-stop-btn:hover:not(:disabled) {
+    background: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
 }
 
 .speech-mode-tabs {
@@ -1721,7 +1974,8 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
 .paragraph-tabs-scroll {
     max-width: 100%;
     overflow-x: auto;
-    padding: 2px 0;
+    padding: 16px 8px;
+    margin: -14px -8px;
     -webkit-overflow-scrolling: touch;
 }
 

@@ -138,6 +138,7 @@ let currentRenderedTokens = [];
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
 let currentStudyStep = 1;
+let wasTranslationVisibleBeforeStudy = false;
 const studyStepTabPill = createSlidingTabPill(studyStepButtonsWrap, {
   buttonSelector: ".study-step-btn",
   activeClass: "active"
@@ -1242,6 +1243,70 @@ window.addEventListener("resize", () => {
   }, 120);
 });
 
+// ボタン押下時の放射バースト演出（電球・花火風）
+function triggerButtonBurst(btn) {
+  if (!btn || typeof btn.getBoundingClientRect !== "function") return;
+  if (
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return;
+  }
+
+  const rect = btn.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "btn-burst-overlay");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+  svg.style.left = `${rect.left}px`;
+  svg.style.top = `${rect.top}px`;
+  svg.style.width = `${rect.width}px`;
+  svg.style.height = `${rect.height}px`;
+
+  const w = rect.width;
+  const h = rect.height;
+  const diag = Math.SQRT1_2;
+
+  const rays = [
+    { x: -3, y: -3, dx: -diag, dy: -diag, len: 13, sub: false, delay: 0 },
+    { x: w + 3, y: -3, dx: diag, dy: -diag, len: 13, sub: false, delay: 0 },
+    { x: w + 3, y: h + 3, dx: diag, dy: diag, len: 13, sub: false, delay: 0 },
+    { x: -3, y: h + 3, dx: -diag, dy: diag, len: 13, sub: false, delay: 0 },
+    { x: w * 0.5, y: -4, dx: 0, dy: -1, len: 12, sub: false, delay: 0 },
+    { x: w * 0.5, y: h + 4, dx: 0, dy: 1, len: 12, sub: false, delay: 0 },
+    { x: -5, y: h * 0.5, dx: -1, dy: 0, len: 11, sub: false, delay: 15 },
+    { x: w + 5, y: h * 0.5, dx: 1, dy: 0, len: 11, sub: false, delay: 15 },
+    { x: w * 0.25, y: -4, dx: -0.24, dy: -0.97, len: 10, sub: true, delay: 25 },
+    { x: w * 0.75, y: -4, dx: 0.24, dy: -0.97, len: 10, sub: true, delay: 25 },
+    { x: w * 0.25, y: h + 4, dx: -0.24, dy: 0.97, len: 10, sub: true, delay: 25 },
+    { x: w * 0.75, y: h + 4, dx: 0.24, dy: 0.97, len: 10, sub: true, delay: 25 }
+  ];
+
+  rays.forEach((ray) => {
+    const line = document.createElementNS(svgNS, "line");
+    line.setAttribute("class", ray.sub ? "btn-burst-ray is-sub" : "btn-burst-ray");
+    line.setAttribute("pathLength", "1");
+    line.setAttribute("x1", ray.x.toFixed(1));
+    line.setAttribute("y1", ray.y.toFixed(1));
+    line.setAttribute("x2", (ray.x + ray.dx * ray.len).toFixed(1));
+    line.setAttribute("y2", (ray.y + ray.dy * ray.len).toFixed(1));
+    if (ray.delay > 0) {
+      line.style.setProperty("--burst-delay", `${ray.delay}ms`);
+    }
+    svg.appendChild(line);
+  });
+
+  document.body.appendChild(svg);
+  setTimeout(() => {
+    if (svg.parentNode) {
+      svg.remove();
+    }
+  }, 540);
+}
+
 // 3.3.5. 段階表示（サイトトランスレーション／精読テスト）モード＆楕円インジケーター移動アニメーション
 function clearStudyRevealedChunks() {
   const chunksContainer = document.getElementById("en-chunks");
@@ -1349,10 +1414,18 @@ function setStudyStep(nextStep, options = {}) {
 
 function setStudyMode(active, options = {}) {
   const nextActive = Boolean(active);
-  const wasTreeHidden = isStudyModeActive && currentStudyStep < 3;
+  const wasStudyActive = isStudyModeActive;
+  const wasTreeHidden = wasStudyActive && currentStudyStep < 3;
 
   if (nextActive) {
     if (!currentRenderedText) return;
+    if (!wasStudyActive) {
+      wasTranslationVisibleBeforeStudy = Boolean(
+        translationBody &&
+        !translationBody.classList.contains("hidden") &&
+        !translationBody.classList.contains("is-collapsed")
+      );
+    }
     if (speechPlayer) {
       speechPlayer.setPanelOpen(false, { silent: true });
     }
@@ -1395,6 +1468,18 @@ function setStudyMode(active, options = {}) {
       studyModeBtn.setAttribute("aria-pressed", "false");
     }
     clearStudyRevealedChunks();
+
+    if (
+      wasStudyActive &&
+      !wasTranslationVisibleBeforeStudy &&
+      translationBody &&
+      !translationBody.classList.contains("hidden")
+    ) {
+      isTranslationCollapsedByUser = true;
+      setTranslationCollapsed(true);
+    }
+    wasTranslationVisibleBeforeStudy = false;
+
     applySpeechHighlight(activeSpeechChunk);
     applySpeechWordProgress(activeSpeechWordProgress);
     applySpeechStartAnchor(activeSpeechStartTokenId);
@@ -1438,7 +1523,11 @@ function initStudyModeControls() {
 
   if (studyModeBtn) {
     studyModeBtn.addEventListener("click", () => {
-      setStudyMode(!isStudyModeActive, { step: 1 });
+      const willOpen = !isStudyModeActive;
+      setStudyMode(willOpen, { step: 1 });
+      if (willOpen && isStudyModeActive) {
+        triggerButtonBurst(studyModeBtn);
+      }
     });
   }
 
@@ -1844,6 +1933,7 @@ speechPlayer = initSpeechPlayer({
       if (isStudyModeActive) {
         setStudyMode(false);
       }
+      triggerButtonBurst(speechToggleBtn);
       if (
         activeHighlightIds.length > 0 &&
         speechPlayer &&
@@ -2981,6 +3071,7 @@ function resetTranslationView() {
   abortActiveTranslation();
   currentTranslationContext = null;
   isTranslationCollapsedByUser = false;
+  wasTranslationVisibleBeforeStudy = false;
   clearTranslationError();
   if (translationLoading) translationLoading.classList.add("hidden");
   if (translationBody) translationBody.classList.add("hidden");
@@ -3279,6 +3370,9 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   if (translationLoading) translationLoading.classList.add("hidden");
 
   const preserveCollapsed = Boolean(options && options.preserveCollapsed);
+  if (!preserveCollapsed) {
+    wasTranslationVisibleBeforeStudy = false;
+  }
   const tokens = Array.isArray(options && options.tokens) ? options.tokens : [];
   const validTokens = tokens.filter((t) => t && t.pos !== "PUNCT");
   const isAiView = currentAnalysisSource === "ai";
@@ -3380,6 +3474,7 @@ if (translateBtn) {
     if (translationLoading) translationLoading.classList.remove("hidden");
     translateBtn.disabled = true;
     translateBtn.textContent = "翻訳中...";
+    triggerButtonBurst(translateBtn);
 
     try {
       const response = await fetch(`${API_BASE_URL}/translate/english`, {
@@ -3628,7 +3723,7 @@ function switchAnalysisSource(targetSource) {
   if (btn) btn.addEventListener("click", () => switchAnalysisSource("ai"));
 });
 
-async function runAiCorrection() {
+async function runAiCorrection(triggerBtn = null) {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
 
   const token = sessionStorage.getItem("svocm_api_token");
@@ -3649,6 +3744,7 @@ async function runAiCorrection() {
   setAiCorrectControlsDisabled(true);
   if (aiCorrectBtn) aiCorrectBtn.textContent = "補正中...";
   if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "補正中...";
+  if (triggerBtn) triggerButtonBurst(triggerBtn);
 
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/english/ai-correct`, {
@@ -3722,10 +3818,10 @@ async function runAiCorrection() {
 }
 
 if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", runAiCorrection);
+  aiCorrectBtn.addEventListener("click", () => runAiCorrection(aiCorrectBtn));
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", runAiCorrection);
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection(treeAiCorrectBtn));
 }
 
 // 4. 分析リクエストの送信
