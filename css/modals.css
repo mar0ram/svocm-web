@@ -9,7 +9,7 @@
     height: 100dvh;
     padding:
         calc(env(safe-area-inset-top, 0px) + 20px) calc(env(safe-area-inset-right, 0px) + 16px) calc(env(safe-area-inset-bottom, 0px) + 20px) calc(env(safe-area-inset-left, 0px) + 16px);
-    background: rgba(15, 23, 42, 0.65);
+    background: rgba(28, 25, 23, 0.55);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -64,8 +64,8 @@
     gap: 10px;
     padding: 10px 12px;
     margin-bottom: 12px;
-    background: var(--primary-soft);
-    border: 1px solid #bfdbfe;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
     border-radius: var(--radius-md);
 }
 
@@ -80,7 +80,7 @@
 .modal-card .auth-loading-text {
     font-size: 0.82rem;
     font-weight: 600;
-    color: #1e40af;
+    color: var(--text-secondary);
     margin-bottom: 0;
     line-height: 1.4;
 }
@@ -413,7 +413,7 @@
     width: 100%;
     min-height: 220px;
     max-height: 55vh;
-    background: #0f172a;
+    background: #1c1917;
     border: 1px solid var(--border-base);
     border-radius: var(--radius-md);
     display: flex;
@@ -499,7 +499,7 @@
 
 .ocr-sentence-item.is-selected {
     background: var(--primary-soft);
-    border-color: var(--primary-border);
+    border-color: var(--border-strong);
 }
 
 .ocr-sentence-label {
@@ -518,7 +518,7 @@
     padding: 0;
     flex-shrink: 0;
     cursor: pointer;
-    accent-color: #2563eb;
+    accent-color: var(--primary);
 }
 
 .ocr-sentence-content {
