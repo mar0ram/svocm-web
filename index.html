@@ -205,6 +205,7 @@
           <div class="speech-player-top">
             <div class="speech-player-primary">
               <button id="speech-play-btn" class="primary-btn speech-play-btn" type="button" aria-pressed="false">▶ 再生</button>
+              <button id="speech-stop-btn" class="secondary-btn speech-stop-btn" type="button" disabled>■ 停止</button>
               <div class="speech-mode-tabs" role="group" aria-label="読み上げモード">
                 <button id="speech-mode-chunk-btn" class="speech-mode-btn active" type="button" aria-pressed="true">チャンク区切り</button>
                 <button id="speech-mode-full-btn" class="speech-mode-btn" type="button" aria-pressed="false">全文連続</button>
@@ -246,6 +247,11 @@
               <input type="checkbox" id="speech-loop-cb">
               <span>ループ</span>
             </label>
+          </div>
+          <div class="speech-player-start-bar">
+            <button id="speech-pick-start-btn" class="secondary-btn speech-pick-start-btn" type="button" aria-pressed="false" title="英文内の任意の単語をクリックして読み上げ開始位置を指定">開始位置を選ぶ</button>
+            <span id="speech-start-pos-text" class="speech-start-pos-text">開始位置: 先頭から</span>
+            <button id="speech-start-reset-btn" class="text-btn speech-start-reset-btn hidden" type="button">先頭に戻す</button>
           </div>
         </div>
 

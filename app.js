@@ -107,6 +107,10 @@ const studyPlainSentence = document.getElementById("study-plain-sentence");
 const speechToggleBtn = document.getElementById("speech-toggle-btn");
 const speechPlayerBar = document.getElementById("speech-player-bar");
 const speechPlayBtn = document.getElementById("speech-play-btn");
+const speechStopBtn = document.getElementById("speech-stop-btn");
+const speechPickStartBtn = document.getElementById("speech-pick-start-btn");
+const speechStartPosText = document.getElementById("speech-start-pos-text");
+const speechStartResetBtn = document.getElementById("speech-start-reset-btn");
 const speechModeTabs = speechPlayerBar
   ? speechPlayerBar.querySelector(".speech-mode-tabs")
   : null;
@@ -142,6 +146,7 @@ const studyStepTabPill = createSlidingTabPill(studyStepButtonsWrap, {
 let speechPlayer = null;
 let activeSpeechChunk = null;
 let activeSpeechWordProgress = null;
+let activeSpeechStartTokenId = null;
 
 const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
   buttonSelector: ".paragraph-tab-btn",
@@ -682,6 +687,8 @@ document.addEventListener("keydown", (e) => {
       setTreeFullscreen(false);
     } else if (isPrintPreviewMode) {
       setPrintPreviewMode(false);
+    } else if (speechPlayer && speechPlayer.isPickMode()) {
+      speechPlayer.setPickMode(false);
     } else if (activeHighlightIds.length > 0) {
       clearCrossHighlight();
     } else if (isStudyModeActive) {
@@ -1318,6 +1325,7 @@ function setStudyStep(nextStep, options = {}) {
   syncStudyStepUi(animate);
   applySpeechHighlight(activeSpeechChunk);
   applySpeechWordProgress(activeSpeechWordProgress);
+  applySpeechStartAnchor(activeSpeechStartTokenId);
 
   if (clamped === 4 && translationBody && !translationBody.classList.contains("hidden")) {
     isTranslationCollapsedByUser = false;
@@ -1370,6 +1378,7 @@ function setStudyMode(active, options = {}) {
     syncStudyStepUi(false);
     applySpeechHighlight(activeSpeechChunk);
     applySpeechWordProgress(activeSpeechWordProgress);
+    applySpeechStartAnchor(activeSpeechStartTokenId);
     requestAnimationFrame(() => {
       if (!isStudyModeActive) return;
       studyStepTabPill.sync({ animate: false });
@@ -1388,6 +1397,7 @@ function setStudyMode(active, options = {}) {
     clearStudyRevealedChunks();
     applySpeechHighlight(activeSpeechChunk);
     applySpeechWordProgress(activeSpeechWordProgress);
+    applySpeechStartAnchor(activeSpeechStartTokenId);
 
     if (wasTreeHidden && !enResult.classList.contains("hidden")) {
       requestAnimationFrame(() => {
@@ -1741,10 +1751,56 @@ function applySpeechWordProgress(progress) {
   }
 }
 
+function clearSpeechStartAnchor() {
+  const selectors = [
+    "#en-chunks .speech-word.is-speech-start-anchor",
+    "#study-plain-sentence .speech-word.is-speech-start-anchor",
+    "#en-tree .tree-hl-token.is-speech-start-anchor"
+  ].join(", ");
+  document.querySelectorAll(selectors).forEach((el) => {
+    el.classList.remove("is-speech-start-anchor");
+  });
+}
+
+function applySpeechStartAnchor(tokenId) {
+  clearSpeechStartAnchor();
+  if (!Number.isInteger(tokenId) || isPrintPreviewMode) return;
+
+  if (isStudyModeActive && currentStudyStep === 1) {
+    if (studyPlainSentence) {
+      studyPlainSentence
+        .querySelectorAll(`.speech-word[data-token-id="${tokenId}"]`)
+        .forEach((el) => el.classList.add("is-speech-start-anchor"));
+    }
+    return;
+  }
+
+  const chunksContainer = document.getElementById("en-chunks");
+  if (chunksContainer) {
+    chunksContainer
+      .querySelectorAll(`.speech-word[data-token-id="${tokenId}"]`)
+      .forEach((el) => el.classList.add("is-speech-start-anchor"));
+  }
+
+  const canHighlightTree = !isStudyModeActive || currentStudyStep >= 3;
+  if (canHighlightTree) {
+    const treeContainer = document.getElementById("en-tree");
+    if (treeContainer) {
+      treeContainer
+        .querySelectorAll(`.tree-hl-token[data-token-id="${tokenId}"]`)
+        .forEach((el) => el.classList.add("is-speech-start-anchor"));
+    }
+  }
+}
+
 speechPlayer = initSpeechPlayer({
   toggleBtn: speechToggleBtn,
   panelEl: speechPlayerBar,
   playBtn: speechPlayBtn,
+  stopBtn: speechStopBtn,
+  pickStartBtn: speechPickStartBtn,
+  startPosTextEl: speechStartPosText,
+  startResetBtn: speechStartResetBtn,
   modeTabsEl: speechModeTabs,
   modeChunkBtn: speechModeChunkBtn,
   modeFullBtn: speechModeFullBtn,
@@ -1768,17 +1824,33 @@ speechPlayer = initSpeechPlayer({
     activeSpeechWordProgress = progress || null;
     applySpeechWordProgress(activeSpeechWordProgress);
   },
-  onPlayStateChange: (playing) => {
-    if (!playing) {
+  onPlayStateChange: (playing, state) => {
+    if (!playing && state !== "paused") {
       activeSpeechChunk = null;
       activeSpeechWordProgress = null;
       clearSpeechHighlight();
       clearSpeechWordProgress();
     }
   },
+  onStartTokenChange: (tokenId) => {
+    activeSpeechStartTokenId = Number.isInteger(tokenId) ? tokenId : null;
+    applySpeechStartAnchor(activeSpeechStartTokenId);
+  },
+  onPickModeChange: (picking) => {
+    document.body.classList.toggle("speech-pick-mode", Boolean(picking));
+  },
   onPanelOpenChange: (open) => {
-    if (open && isStudyModeActive) {
-      setStudyMode(false);
+    if (open) {
+      if (isStudyModeActive) {
+        setStudyMode(false);
+      }
+      if (
+        activeHighlightIds.length > 0 &&
+        speechPlayer &&
+        speechPlayer.getStartTokenId() === null
+      ) {
+        speechPlayer.setStartTokenId(activeHighlightIds[0], { source: "highlight" });
+      }
     }
   }
 });
@@ -2157,7 +2229,7 @@ function hasIdIntersection(list, targetSet) {
   return false;
 }
 
-function clearCrossHighlight() {
+function clearCrossHighlight(options = {}) {
   activeHighlightIds = [];
   activeHighlightKey = "";
   const selectors = [
@@ -2170,6 +2242,9 @@ function clearCrossHighlight() {
   document.querySelectorAll(selectors).forEach((el) => {
     el.classList.remove("is-hl-active", "is-hl-related");
   });
+  if (!options.keepSpeechStart && speechPlayer && !speechPlayer.isPlaying()) {
+    speechPlayer.clearStartTokenId({ onlySource: "highlight", keepPaused: true });
+  }
 }
 
 function applyTranslationCrossHighlight(normalizedIds, targetSet, sourceEl = null) {
@@ -2241,7 +2316,7 @@ function applyCrossHighlight(ids, options = {}) {
   const normalized = Array.isArray(ids)
     ? Array.from(new Set(ids.filter((n) => Number.isInteger(n) && n >= 0))).sort((a, b) => a - b)
     : [];
-  clearCrossHighlight();
+  clearCrossHighlight({ keepSpeechStart: true });
   if (normalized.length === 0) return;
 
   activeHighlightIds = normalized;
@@ -2370,6 +2445,9 @@ function toggleCrossHighlight(ids, sourceKey, options = {}) {
     return;
   }
   applyCrossHighlight(normalized, { ...options, sourceKey });
+  if (speechPlayer && speechPlayer.isPanelOpen() && !speechPlayer.isPlaying()) {
+    speechPlayer.setStartTokenId(normalized[0], { source: "highlight" });
+  }
 }
 
 function initCrossHighlight() {
@@ -2381,6 +2459,27 @@ function initCrossHighlight() {
   if (chunksContainer) {
     chunksContainer.addEventListener("click", (e) => {
       if (e.target.closest(".chunk-toggle-btn")) return;
+      if (speechPlayer && speechPlayer.isPickMode()) {
+        const wordEl = e.target.closest(".speech-word[data-token-id]");
+        if (wordEl && chunksContainer.contains(wordEl)) {
+          const tid = Number(wordEl.dataset.tokenId);
+          if (Number.isInteger(tid)) {
+            speechPlayer.setStartTokenId(tid, { source: "manual", exitPickMode: true });
+          }
+          return;
+        }
+        const headerHit = e.target.closest(".chunk-nested-header");
+        const pickTarget = headerHit
+          ? headerHit.closest(".chunk-nested[data-hl-ids]")
+          : e.target.closest(".chunk-hl-item[data-hl-ids]");
+        if (pickTarget && chunksContainer.contains(pickTarget)) {
+          const ids = parseHlIds(pickTarget.dataset.hlIds);
+          if (ids.length > 0) {
+            speechPlayer.setStartTokenId(ids[0], { source: "manual", exitPickMode: true });
+          }
+        }
+        return;
+      }
       if (isStudyModeActive && currentStudyStep === 2) {
         const topChunkBox = e.target.closest("#en-chunks > .chunk-box");
         if (topChunkBox && chunksContainer.contains(topChunkBox)) {
@@ -2399,8 +2498,38 @@ function initCrossHighlight() {
     });
   }
 
+  if (studyPlainSentence) {
+    studyPlainSentence.addEventListener("click", (e) => {
+      if (!speechPlayer || !speechPlayer.isPickMode()) return;
+      const wordEl = e.target.closest(".speech-word[data-token-id]");
+      if (!wordEl || !studyPlainSentence.contains(wordEl)) return;
+      const tid = Number(wordEl.dataset.tokenId);
+      if (Number.isInteger(tid)) {
+        speechPlayer.setStartTokenId(tid, { source: "manual", exitPickMode: true });
+      }
+    });
+  }
+
   if (treeContainer) {
     treeContainer.addEventListener("click", (e) => {
+      if (speechPlayer && speechPlayer.isPickMode()) {
+        const tokenEl = e.target.closest(".tree-hl-token[data-token-id]");
+        if (tokenEl && treeContainer.contains(tokenEl)) {
+          const tid = Number(tokenEl.dataset.tokenId);
+          if (Number.isInteger(tid)) {
+            speechPlayer.setStartTokenId(tid, { source: "manual", exitPickMode: true });
+          }
+          return;
+        }
+        const itemEl = e.target.closest(".tree-hl-item[data-hl-ids]");
+        if (itemEl && treeContainer.contains(itemEl)) {
+          const ids = parseHlIds(itemEl.dataset.hlIds);
+          if (ids.length > 0) {
+            speechPlayer.setStartTokenId(ids[0], { source: "manual", exitPickMode: true });
+          }
+        }
+        return;
+      }
       const target = e.target.closest(".tree-hl-item[data-hl-ids]");
       if (!target || !treeContainer.contains(target)) return;
       const ids = parseHlIds(target.dataset.hlIds);
@@ -2464,7 +2593,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .zoom-controls, .ai-source-tabs, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .interpretation-tabs, .collapsible-summary"
       )
     ) {
       return;
@@ -3858,6 +3987,9 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
         scrollTree: false,
         sourceKey: savedHighlightKey
       });
+      if (speechPlayer && speechPlayer.isPanelOpen() && !speechPlayer.isPlaying()) {
+        speechPlayer.setStartTokenId(savedHighlightIds[0], { source: "highlight" });
+      }
     } else {
       clearCrossHighlight();
     }
@@ -3865,6 +3997,7 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
     clearCrossHighlight();
     fitTreeToContainer();
   }
+  applySpeechStartAnchor(activeSpeechStartTokenId);
 }
 
 function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
