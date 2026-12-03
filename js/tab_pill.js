@@ -107,7 +107,7 @@ function buildBalloonTrackPath(w, h, baseRadius, bulgeInfo) {
     const rxL = Math.max(2, xL - minX);
     const rxR = Math.max(2, maxX - xR);
 
-    const steps = 36;
+    const steps = 18;
     const topPts = [];
     const botPts = [];
     for (let i = 0; i <= steps; i++) {

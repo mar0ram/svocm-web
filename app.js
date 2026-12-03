@@ -1244,6 +1244,8 @@ window.addEventListener("resize", () => {
 });
 
 // ボタン押下時の放射バースト演出（電球・花火風）
+const activeButtonBursts = new WeakMap();
+
 function triggerButtonBurst(btn) {
   if (!btn || typeof btn.getBoundingClientRect !== "function") return;
   if (
@@ -1251,6 +1253,15 @@ function triggerButtonBurst(btn) {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
     return;
+  }
+
+  const prevBurst = activeButtonBursts.get(btn);
+  if (prevBurst) {
+    clearTimeout(prevBurst.timerId);
+    if (prevBurst.svg && prevBurst.svg.parentNode) {
+      prevBurst.svg.remove();
+    }
+    activeButtonBursts.delete(btn);
   }
 
   const rect = btn.getBoundingClientRect();
@@ -1300,11 +1311,16 @@ function triggerButtonBurst(btn) {
   });
 
   document.body.appendChild(svg);
-  setTimeout(() => {
+  const timerId = setTimeout(() => {
     if (svg.parentNode) {
       svg.remove();
     }
+    const current = activeButtonBursts.get(btn);
+    if (current && current.svg === svg) {
+      activeButtonBursts.delete(btn);
+    }
   }, 540);
+  activeButtonBursts.set(btn, { svg, timerId });
 }
 
 // 3.3.5. 段階表示（サイトトランスレーション／精読テスト）モード＆楕円インジケーター移動アニメーション
@@ -1343,7 +1359,9 @@ function syncStudyStepUi(animate = false) {
   document.body.dataset.studyStep = String(currentStudyStep);
 
   if (studyPlainSentence) {
-    renderStudyPlainSentence(currentRenderedText, currentRenderedTokens);
+    if (currentStudyStep === 1 && !studyPlainSentence.textContent && currentRenderedText) {
+      renderStudyPlainSentence(currentRenderedText, currentRenderedTokens);
+    }
     studyPlainSentence.classList.toggle("hidden", currentStudyStep !== 1);
   }
 
