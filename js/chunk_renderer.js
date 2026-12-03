@@ -60,6 +60,216 @@ function applyChunkHlAttrs(el, chunk, validTokenIds = null, kind = "chunk") {
     }
 }
 
+function isOpeningPunctToken(tok, quoteState) {
+    const text = String(tok.text || "").trim();
+    const tag = String(tok.tag || "");
+    if (!text) return false;
+    if (tag === "``" || text === "``") return true;
+    if (tag === "''" || text === "''") return false;
+    if (/^[(\[{“‘「『（《〈«¡¿]+$/.test(text)) return true; if (/^[)\]}”’」』）》〉»]+$/.test(text)) return false;
+    if (text === '"' || text === "'") {
+        const isOpen = !quoteState[text];
+        quoteState[text] = isOpen;
+        return isOpen;
+    }
+    return false;
+}
+
+function buildTokenPunctContext(tokens) {
+    const validTokenById = new Map();
+    const punctMap = new Map();
+    if (!Array.isArray(tokens) || tokens.length === 0) {
+        return { validTokenById, punctMap };
+    }
+
+    const sorted = tokens
+        .filter((t) => t && Number.isInteger(t.id))
+        .slice()
+        .sort((a, b) => a.id - b.id);
+
+    const validIds = [];
+    sorted.forEach((t) => {
+        if (t.pos !== "PUNCT") {
+            validIds.push(t.id);
+            validTokenById.set(t.id, t);
+        }
+    });
+    if (validIds.length === 0) {
+        return { validTokenById, punctMap };
+    }
+
+    const getEntry = (id) => {
+        let entry = punctMap.get(id);
+        if (!entry) {
+            entry = { before: [], after: [] };
+            punctMap.set(id, entry);
+        }
+        return entry;
+    };
+
+    const quoteState = {};
+    let prevValidId = null;
+    let nextValidPtr = 0;
+
+    sorted.forEach((tok) => {
+        if (tok.pos !== "PUNCT") {
+            prevValidId = tok.id;
+            while (nextValidPtr < validIds.length && validIds[nextValidPtr] <= tok.id) {
+                nextValidPtr += 1;
+            }
+            return;
+        }
+        const text = String(tok.text || "").trim();
+        if (!text) return;
+
+        const nextValidId = nextValidPtr < validIds.length ? validIds[nextValidPtr] : null;
+        const isOpen = isOpeningPunctToken(tok, quoteState);
+
+        if (isOpen) {
+            if (nextValidId !== null) {
+                getEntry(nextValidId).before.push(text);
+            } else if (prevValidId !== null) {
+                getEntry(prevValidId).after.push(text);
+            }
+        } else {
+            if (prevValidId !== null) {
+                getEntry(prevValidId).after.push(text);
+            } else if (nextValidId !== null) {
+                getEntry(nextValidId).before.push(text);
+            }
+        }
+    });
+
+    return { validTokenById, punctMap };
+}
+
+function formatSpaceBeforePunct(prevChar, punctText) {
+    if (/^[—–―]|^--$/.test(punctText)) {
+        return prevChar && !/\s/.test(prevChar) ? ` ${punctText}` : punctText;
+    }
+    return punctText;
+}
+
+function formatSpaceAfterOpeningPunct(punctText, nextChar) {
+    if (/^[—–―]|^--$/.test(punctText)) {
+        return nextChar && !/\s/.test(nextChar) ? `${punctText} ` : punctText;
+    }
+    return punctText;
+}
+
+function findTokenMatchInText(text, lowerText, tokText, startPos, nextTokText = "") {
+    if (!tokText) return -1;
+    const len = tokText.length;
+    const lowerTok = tokText.toLowerCase();
+    const startsAlphaNum = /[A-Za-z0-9]/.test(tokText[0]);
+    const endsAlphaNum = /[A-Za-z0-9]/.test(tokText[len - 1]);
+    const lowerNext = nextTokText ? nextTokText.toLowerCase() : "";
+
+    let searchFrom = startPos;
+    while (searchFrom <= text.length - len) {
+        const pos = lowerText.indexOf(lowerTok, searchFrom);
+        if (pos === -1) return -1;
+
+        const end = pos + len;
+        const leftOk =
+            !startsAlphaNum ||
+            pos === startPos ||
+            pos === 0 ||
+            !/[A-Za-z0-9]/.test(text[pos - 1]);
+        const rightOk =
+            !endsAlphaNum ||
+            end === text.length ||
+            !/[A-Za-z0-9]/.test(text[end]) ||
+            (lowerNext && lowerText.startsWith(lowerNext, end));
+
+        if (leftOk && rightOk) {
+            return pos;
+        }
+        searchFrom = pos + 1;
+    }
+    return -1;
+}
+
+function decorateChunkTextWithPunct(rawText, chunk, validTokenIds, punctContext) {
+    let result = String(rawText || "");
+    if (!result || !punctContext || !punctContext.punctMap || punctContext.punctMap.size === 0) {
+        return result;
+    }
+
+    const chunkIds = getChunkTokenIds(chunk, validTokenIds);
+    if (chunkIds.length === 0) return result;
+
+    const { validTokenById, punctMap } = punctContext;
+    if (!chunkIds.some((id) => punctMap.has(id))) {
+        return result;
+    }
+
+    let cursor = 0;
+    for (let i = 0; i < chunkIds.length; i++) {
+        const tokId = chunkIds[i];
+        const tok = validTokenById ? validTokenById.get(tokId) : null;
+        if (!tok || !tok.text) continue;
+
+        const nextTok =
+            i + 1 < chunkIds.length && validTokenById
+                ? validTokenById.get(chunkIds[i + 1])
+                : null;
+        const lowerResult = result.toLowerCase();
+        const pos = findTokenMatchInText(
+            result,
+            lowerResult,
+            tok.text,
+            cursor,
+            nextTok ? nextTok.text : ""
+        );
+        if (pos === -1) continue;
+
+        let tokStart = pos;
+        let tokEnd = pos + tok.text.length;
+        const entry = punctMap.get(tokId);
+
+        if (entry && entry.before.length > 0) {
+            let checkEnd = tokStart;
+            for (let bi = entry.before.length - 1; bi >= 0; bi--) {
+                const p = entry.before[bi];
+                const prefixSlice = result.slice(0, checkEnd);
+                const trimEndSlice = prefixSlice.replace(/\s+$/, "");
+                if (trimEndSlice.endsWith(p)) {
+                    checkEnd = trimEndSlice.length - p.length;
+                } else {
+                    const nextCh = result[checkEnd] || "";
+                    const ins = formatSpaceAfterOpeningPunct(p, nextCh);
+                    result = result.slice(0, checkEnd) + ins + result.slice(checkEnd);
+                    tokStart += ins.length;
+                    tokEnd += ins.length;
+                }
+            }
+        }
+
+        let afterCursor = tokEnd;
+        if (entry && entry.after.length > 0) {
+            for (let ai = 0; ai < entry.after.length; ai++) {
+                const p = entry.after[ai];
+                const rest = result.slice(afterCursor);
+                const wsMatch = rest.match(/^\s*/);
+                const wsLen = wsMatch ? wsMatch[0].length : 0;
+                if (rest.slice(wsLen).startsWith(p)) {
+                    afterCursor += wsLen + p.length;
+                } else {
+                    const prevCh = afterCursor > 0 ? result[afterCursor - 1] : "";
+                    const ins = formatSpaceBeforePunct(prevCh, p);
+                    result = result.slice(0, afterCursor) + ins + result.slice(afterCursor);
+                    afterCursor += ins.length;
+                }
+            }
+        }
+
+        cursor = afterCursor;
+    }
+
+    return result;
+}
+
 // 1つのインライン要素（先行詞や節内のチャンクチップ）を生成するヘルパー
 function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null, hlIds = "") {
     const chip = document.createElement("div");
@@ -78,7 +288,7 @@ function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, a
 }
 
 // 修飾節・従属節の内部要素を、同じ節内の要素および並列要素同士が同じグレー（外側が濃いグレー、内側が薄いグレー）になるよう展開するヘルパー
-export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null) {
+export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null, punctContext = null) {
     const coordGrayMap = computeCoordGroupGrayMap(subChunkList, currentGrayLevel);
 
     subChunkList.forEach((item, idx) => {
@@ -109,7 +319,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const groupWrap = document.createElement("div");
                 groupWrap.className = `coord-block-group m-shade-${groupLv}${itemBorderSuffix}`;
                 applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv, validTokenIds);
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv, validTokenIds, punctContext);
                 container.appendChild(groupWrap);
             } else if (hasAdnominalModifierSubChunk(item)) {
                 // 節内の要素が「先行詞 + 関係詞節/前置詞句」等を持つ場合
@@ -145,7 +355,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             const antWrap = document.createElement("div");
                             antWrap.className = `mod-clause-group ${antColor}${subBorderCls ? " " + subBorderCls : ""}`;
                             applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
-                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv, validTokenIds);
+                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv, validTokenIds, punctContext);
                             const antRoleBadge = document.createElement("span");
                             antRoleBadge.className = "chunk-role";
                             antRoleBadge.textContent = antLabel;
@@ -154,7 +364,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         } else {
                             targetContainer.appendChild(
                                 createInlineChunkChip(
-                                    sub.text,
+                                    decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                     antLabel,
                                     antColor,
                                     sub.coord_group,
@@ -178,9 +388,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
                         applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                         if (hasAdnominalModifierSubChunk(sub)) {
-                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds);
+                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext);
                         } else {
-                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds);
+                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext);
                         }
                         if (isApposSub || Boolean(sub.clause_type)) {
                             const subRoleBadge = document.createElement("span");
@@ -201,7 +411,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             : `m-shade-${clampGrayLevel(subLv)}`;
                         targetContainer.appendChild(
                             createInlineChunkChip(
-                                sub.text,
+                                decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                 getChunkDisplayRoleText(sub, true),
                                 subColorClass,
                                 sub.coord_group,
@@ -240,7 +450,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     groupWrap.className = `mod-clause-group m-shade-${subLv}${itemBorderSuffix}`;
                 }
                 applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv, validTokenIds);
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv, validTokenIds, punctContext);
                 const showGroupRoleBadge =
                     (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) ||
                     (isMainSkeletonGroup && !isApposGroup) ||
@@ -270,7 +480,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 : (forceGrayScale || isModRole ? itemShadeClass : `role-${safeRole}`);
             container.appendChild(
                 createInlineChunkChip(
-                    item.text,
+                    decorateChunkTextWithPunct(item.text, item, validTokenIds, punctContext),
                     roleLabel,
                     colorClass,
                     item.coord_group,
@@ -283,7 +493,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
 }
 
 // チャンク要素（展開ボタン付き・本文の核となるSVOC以外は階層ごとのグレー統一・並列要素同士は同色枠線）を生成する関数
-export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null) {
+export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null, punctContext = null) {
     const div = document.createElement("div");
     const safeRole = getSafeRoleClassName(chunk.role);
     const isMod = safeRole === "M" || safeRole === "関係詞" || safeRole === "間接疑問";
@@ -303,6 +513,12 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
     const shadeClass = !isApposChunk && (isMod || isCoordContainer) ? ` m-shade-${clampGrayLevel(outerGrayLevel)}` : "";
     const borderCls = getChunkBorderClasses(chunk.coord_group, chunk.appos_group);
     const borderSuffix = borderCls ? ` ${borderCls}` : "";
+    const displayChunkText = decorateChunkTextWithPunct(
+        chunk.text,
+        chunk,
+        validTokenIds,
+        punctContext
+    );
 
     if (hasSubs) {
         div.className = `chunk-box chunk-nested ${boxRoleClass}${shadeClass}${borderSuffix}`;
@@ -318,7 +534,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         const headerDiv = document.createElement("div");
         headerDiv.className = "chunk-nested-header";
         headerDiv.innerHTML = `
-      <span class="chunk-text">${escapeHtml(chunk.text)}</span>
+      <span class="chunk-text">${escapeHtml(displayChunkText)}</span>
       <div class="chunk-header-actions">
         <button type="button" class="chunk-toggle-btn" aria-expanded="false">表示 ▼</button>
         <span class="chunk-role">${escapeHtml(headerRoleLabel)}</span>
@@ -357,7 +573,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                         const antWrap = document.createElement("div");
                         antWrap.className = `mod-clause-group ${antColorClass}${subBorderCls ? " " + subBorderCls : ""}`;
                         applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
-                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel, validTokenIds);
+                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel, validTokenIds, punctContext);
                         const antRoleBadge = document.createElement("span");
                         antRoleBadge.className = "chunk-role";
                         antRoleBadge.textContent = antLabel;
@@ -366,7 +582,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                     } else {
                         subContainer.appendChild(
                             createInlineChunkChip(
-                                sub.text,
+                                decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                 antLabel,
                                 antColorClass,
                                 sub.coord_group,
@@ -391,9 +607,9 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                         : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
                     applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                     if (hasAdnominalModifierSubChunk(sub)) {
-                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds);
+                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext);
                     } else {
-                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds);
+                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext);
                     }
                     if (isApposSub || Boolean(sub.clause_type)) {
                         const subRoleBadge = document.createElement("span");
@@ -414,7 +630,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                         : `m-shade-${clampGrayLevel(subLv)}`;
                     subContainer.appendChild(
                         createInlineChunkChip(
-                            sub.text,
+                            decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                             getChunkDisplayRoleText(sub, true),
                             subColorClass,
                             sub.coord_group,
@@ -428,7 +644,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         } else {
             // 名詞節・副詞節・分詞構文・付帯状況などの内部展開（主節直下の並列述部・並列節コンテナ内部は核となるSVOCカラーを維持）
             const useGrayForInner = !isCoordContainer && (isMod || Boolean(chunk.clause_type));
-            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel, validTokenIds);
+            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel, validTokenIds, punctContext);
         }
 
         const toggleBtn = headerDiv.querySelector(".chunk-toggle-btn");
@@ -445,7 +661,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         applyChunkHlAttrs(div, chunk, validTokenIds, "leaf");
         const typeLabel = getChunkDisplayRoleText(chunk, true);
         div.innerHTML = `
-      <span class="chunk-text">${escapeHtml(chunk.text)}</span>
+      <span class="chunk-text">${escapeHtml(displayChunkText)}</span>
       <span class="chunk-role">${escapeHtml(typeLabel)}</span>
     `;
     }
@@ -458,6 +674,7 @@ export function renderChunks(chunksContainer, displayChunks, tokens = null) {
     const validTokenIds = Array.isArray(tokens)
         ? tokens.filter((t) => t.pos !== "PUNCT").map((t) => t.id)
         : null;
+    const punctContext = buildTokenPunctContext(tokens);
     const topCoordGrayMap = computeCoordGroupGrayMap(displayChunks, 2);
     chunksContainer.innerHTML = "";
     displayChunks.forEach((chunk, idx) => {
@@ -467,7 +684,9 @@ export function renderChunks(chunksContainer, displayChunks, tokens = null) {
             eqSep.textContent = "＝";
             chunksContainer.appendChild(eqSep);
         }
-        chunksContainer.appendChild(createChunkElement(chunk, topCoordGrayMap, validTokenIds));
+        chunksContainer.appendChild(
+            createChunkElement(chunk, topCoordGrayMap, validTokenIds, punctContext)
+        );
     });
 }
 

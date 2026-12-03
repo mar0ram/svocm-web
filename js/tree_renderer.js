@@ -312,12 +312,99 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     });
   }
 
-  // 2. 1行に並べる各単語のX座標を計算
+  // 2. 1行に並べる各単語の表示テキスト（句読点を含む）とX座標を計算
+  function isTreeOpeningPunctToken(tok, quoteState) {
+    const text = String(tok.text || "").trim();
+    const tag = String(tok.tag || "");
+    if (!text) return false;
+    if (tag === "``" || text === "``") return true;
+    if (tag === "''" || text === "''") return false;
+    if (/^[(\[{“‘「『（《〈«¡¿]+$/.test(text)) return true;
+    if (/^[)\]}”’」』）》〉»]+$/.test(text)) return false;
+    if (text === '"' || text === "'") {
+      const isOpen = !quoteState[text];
+      quoteState[text] = isOpen;
+      return isOpen;
+    }
+    return false;
+  }
+
+  const tokenPunctMap = new Map();
+  const sortedAllTokens = tokens
+    .filter((t) => t && Number.isInteger(t.id))
+    .slice()
+    .sort((a, b) => a.id - b.id);
+  const sortedValidIds = sortedAllTokens
+    .filter((t) => t.pos !== "PUNCT")
+    .map((t) => t.id);
+
+  if (sortedValidIds.length > 0) {
+    const getPunctEntry = (id) => {
+      let entry = tokenPunctMap.get(id);
+      if (!entry) {
+        entry = { before: [], after: [] };
+        tokenPunctMap.set(id, entry);
+      }
+      return entry;
+    };
+    const quoteState = {};
+    let prevValidId = null;
+    let nextValidPtr = 0;
+
+    sortedAllTokens.forEach((tok) => {
+      if (tok.pos !== "PUNCT") {
+        prevValidId = tok.id;
+        while (nextValidPtr < sortedValidIds.length && sortedValidIds[nextValidPtr] <= tok.id) {
+          nextValidPtr += 1;
+        }
+        return;
+      }
+      const text = String(tok.text || "").trim();
+      if (!text) return;
+
+      const nextValidId = nextValidPtr < sortedValidIds.length ? sortedValidIds[nextValidPtr] : null;
+      const isOpen = isTreeOpeningPunctToken(tok, quoteState);
+
+      if (isOpen) {
+        if (nextValidId !== null) {
+          getPunctEntry(nextValidId).before.push(text);
+        } else if (prevValidId !== null) {
+          getPunctEntry(prevValidId).after.push(text);
+        }
+      } else {
+        if (prevValidId !== null) {
+          getPunctEntry(prevValidId).after.push(text);
+        } else if (nextValidId !== null) {
+          getPunctEntry(nextValidId).before.push(text);
+        }
+      }
+    });
+  }
+
+  function buildTokenDisplayText(token) {
+    const base = String(token.text || "");
+    const entry = tokenPunctMap.get(token.id);
+    if (!entry) return base;
+
+    let prefix = "";
+    entry.before.forEach((p) => {
+      prefix += /^[—–―]|^--$/.test(p) ? `${p} ` : p;
+    });
+
+    let suffix = "";
+    entry.after.forEach((p) => {
+      suffix += /^[—–―]|^--$/.test(p) ? ` ${p}` : p;
+    });
+
+    return `${prefix}${base}${suffix}`;
+  }
+
   const padX = 48;
   const wordGap = 16;
   const groupGap = 26;
   const tokenCenterX = {};
   const tokenBoxWidth = {};
+  const tokenDisplayText = {};
 
   let currentX = padX;
   groups.forEach((grp, gIdx) => {
@@ -326,8 +413,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
     grp.tokens.forEach((t, tIdx) => {
       if (tIdx > 0) currentX += wordGap;
+      const displayText = buildTokenDisplayText(t);
+      tokenDisplayText[t.id] = displayText;
       const posLabel = getPosLabel(t);
-      const wordW = calcSvgTextWidth(t.text, 15) + 24;
+      const wordW = calcSvgTextWidth(displayText, 15) + 24;
       const posW = calcSvgTextWidth(posLabel, 10.5) + 20;
       const w = Math.max(wordW, posW, 72);
       tokenBoxWidth[t.id] = w;
@@ -1578,15 +1667,16 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     svgContent += `</g>`;
   });
 
-  // (D) 1行の英単語と、その下の品詞を描画
+  // (D) 1行の英単語（句読点を含む）と、その下の品詞を描画
   validTokens.forEach((t) => {
     const cx = tokenCenterX[t.id];
     const w = tokenBoxWidth[t.id] || 72;
     const posLabel = getPosLabel(t);
+    const displayText = tokenDisplayText[t.id] || buildTokenDisplayText(t);
 
     svgContent += `<g class="tree-hl-item tree-hl-token" data-hl-ids="${t.id}" data-hl-kind="token" data-token-id="${t.id}">`;
     svgContent += `<rect class="tree-token-hit" x="${cx - w / 2}" y="${boxTopY + 4}" width="${w}" height="${boxBottomY - boxTopY - 14}" rx="6" fill="transparent" />`;
-    svgContent += `<text x="${cx}" y="${wordY}" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(t.text)}</text>`;
+    svgContent += `<text x="${cx}" y="${wordY}" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(displayText)}</text>`;
     svgContent += `<text x="${cx}" y="${posY}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569">${escapeHtml(posLabel)}</text>`;
     svgContent += `</g>`;
   });

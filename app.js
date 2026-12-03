@@ -3214,16 +3214,258 @@ function resolveTranslationChunkTokenIds(
   return [];
 }
 
-function createTranslationChunkNodeElement(
+function isTranslationOpeningPunctToken(tok, quoteState) {
+  const text = String(tok.text || "").trim();
+  const tag = String(tok.tag || "");
+  if (!text) return false;
+  if (tag === "``" || text === "``") return true;
+  if (tag === "''" || text === "''") return false;
+  if (/^[(\[{“‘「『（《〈«¡¿]+$/.test(text)) return true;
+  if (/^[)\]}”’」』）》〉»]+$/.test(text)) return false;
+  if (text === '"' || text === "'") {
+    const isOpen = !quoteState[text];
+    quoteState[text] = isOpen;
+    return isOpen;
+  }
+  return false;
+}
+
+function buildTranslationPunctContext(tokens) {
+  const validTokenById = new Map();
+  const punctMap = new Map();
+  if (!Array.isArray(tokens) || tokens.length === 0) {
+    return { validTokenById, punctMap };
+  }
+
+  const sorted = tokens
+    .filter((t) => t && Number.isInteger(t.id))
+    .slice()
+    .sort((a, b) => a.id - b.id);
+
+  const validIds = [];
+  sorted.forEach((t) => {
+    if (t.pos !== "PUNCT") {
+      validIds.push(t.id);
+      validTokenById.set(t.id, t);
+    }
+  });
+  if (validIds.length === 0) {
+    return { validTokenById, punctMap };
+  }
+
+  const getEntry = (id) => {
+    let entry = punctMap.get(id);
+    if (!entry) {
+      entry = { before: [], after: [] };
+      punctMap.set(id, entry);
+    }
+    return entry;
+  };
+
+  const quoteState = {};
+  let prevValidId = null;
+  let nextValidPtr = 0;
+
+  sorted.forEach((tok) => {
+    if (tok.pos !== "PUNCT") {
+      prevValidId = tok.id;
+      while (nextValidPtr < validIds.length && validIds[nextValidPtr] <= tok.id) {
+        nextValidPtr += 1;
+      }
+      return;
+    }
+    const text = String(tok.text || "").trim();
+    if (!text) return;
+
+    const nextValidId = nextValidPtr < validIds.length ? validIds[nextValidPtr] : null;
+    const isOpen = isTranslationOpeningPunctToken(tok, quoteState);
+
+    if (isOpen) {
+      if (nextValidId !== null) {
+        getEntry(nextValidId).before.push(text);
+      } else if (prevValidId !== null) {
+        getEntry(prevValidId).after.push(text);
+      }
+    } else {
+      if (prevValidId !== null) {
+        getEntry(prevValidId).after.push(text);
+      } else if (nextValidId !== null) {
+        getEntry(nextValidId).before.push(text);
+      }
+    }
+  });
+
+  return { validTokenById, punctMap };
+}
+
+function formatTranslationSpaceBeforePunct(prevChar, punctText) {
+  if (/^[—–―]|^--$/.test(punctText)) {
+    return prevChar && !/\s/.test(prevChar) ? ` ${punctText}` : punctText;
+  }
+  return punctText;
+}
+
+function formatTranslationSpaceAfterOpeningPunct(punctText, nextChar) {
+  if (/^[—–―]|^--$/.test(punctText)) {
+    return nextChar && !/\s/.test(nextChar) ? `${punctText} ` : punctText;
+  }
+  return punctText;
+}
+
+function findTranslationTokenMatchInText(text, lowerText, tokText, startPos, nextTokText = "") {
+  if (!tokText) return -1;
+  const len = tokText.length;
+  const lowerTok = tokText.toLowerCase();
+  const startsAlphaNum = /[A-Za-z0-9]/.test(tokText[0]);
+  const endsAlphaNum = /[A-Za-z0-9]/.test(tokText[len - 1]);
+  const lowerNext = nextTokText ? nextTokText.toLowerCase() : "";
+
+  let searchFrom = startPos;
+  while (searchFrom <= text.length - len) {
+    const pos = lowerText.indexOf(lowerTok, searchFrom);
+    if (pos === -1) return -1;
+
+    const end = pos + len;
+    const leftOk =
+      !startsAlphaNum ||
+      pos === startPos ||
+      pos === 0 ||
+      !/[A-Za-z0-9]/.test(text[pos - 1]);
+    const rightOk =
+      !endsAlphaNum ||
+      end === text.length ||
+      !/[A-Za-z0-9]/.test(text[end]) ||
+      (lowerNext && lowerText.startsWith(lowerNext, end));
+
+    if (leftOk && rightOk) {
+      return pos;
+    }
+    searchFrom = pos + 1;
+  }
+  return -1;
+}
+
+function decorateTranslationEnglishWithPunct(rawText, tokenIds, punctContext) {
+  let result = String(rawText || "");
+  if (
+    !result ||
+    !Array.isArray(tokenIds) ||
+    tokenIds.length === 0 ||
+    !punctContext ||
+    !punctContext.punctMap ||
+    punctContext.punctMap.size === 0
+  ) {
+    return result;
+  }
+
+  const { validTokenById, punctMap } = punctContext;
+  if (!tokenIds.some((id) => punctMap.has(id))) {
+    return result;
+  }
+
+  let cursor = 0;
+  for (let i = 0; i < tokenIds.length; i++) {
+    const tokId = tokenIds[i];
+    const tok = validTokenById ? validTokenById.get(tokId) : null;
+    const entry = punctMap.get(tokId);
+    if (!tok || !tok.text) continue;
+
+    const nextTok =
+      i + 1 < tokenIds.length && validTokenById
+        ? validTokenById.get(tokenIds[i + 1])
+        : null;
+    const lowerResult = result.toLowerCase();
+    const pos = findTranslationTokenMatchInText(
+      result,
+      lowerResult,
+      tok.text,
+      cursor,
+      nextTok ? nextTok.text : ""
+    );
+
+    if (pos === -1) {
+      if (entry && i === 0 && entry.before.length > 0) {
+        let checkEnd = 0;
+        for (let bi = entry.before.length - 1; bi >= 0; bi--) {
+          const p = entry.before[bi];
+          const trimmedStart = result.replace(/^\s+/, "");
+          if (!trimmedStart.startsWith(p)) {
+            const ins = formatTranslationSpaceAfterOpeningPunct(p, result[checkEnd] || "");
+            result = ins + result;
+          }
+        }
+      }
+      if (entry && i === tokenIds.length - 1 && entry.after.length > 0) {
+        for (let ai = 0; ai < entry.after.length; ai++) {
+          const p = entry.after[ai];
+          const trimmedEnd = result.replace(/\s+$/, "");
+          if (!trimmedEnd.endsWith(p)) {
+            const prevCh = trimmedEnd.length > 0 ? trimmedEnd[trimmedEnd.length - 1] : "";
+            const ins = formatTranslationSpaceBeforePunct(prevCh, p);
+            result = trimmedEnd + ins;
+          }
+        }
+      }
+      continue;
+    }
+
+    let tokStart = pos;
+    let tokEnd = pos + tok.text.length;
+
+    if (entry && entry.before.length > 0) {
+      let checkEnd = tokStart;
+      for (let bi = entry.before.length - 1; bi >= 0; bi--) {
+        const p = entry.before[bi];
+        const prefixSlice = result.slice(0, checkEnd);
+        const trimEndSlice = prefixSlice.replace(/\s+$/, "");
+        if (trimEndSlice.endsWith(p)) {
+          checkEnd = trimEndSlice.length - p.length;
+        } else {
+          const nextCh = result[checkEnd] || "";
+          const ins = formatTranslationSpaceAfterOpeningPunct(p, nextCh);
+          result = result.slice(0, checkEnd) + ins + result.slice(checkEnd);
+          tokStart += ins.length;
+          tokEnd += ins.length;
+        }
+      }
+    }
+
+    let afterCursor = tokEnd;
+    if (entry && entry.after.length > 0) {
+      for (let ai = 0; ai < entry.after.length; ai++) {
+        const p = entry.after[ai];
+        const rest = result.slice(afterCursor);
+        const wsMatch = rest.match(/^\s*/);
+        const wsLen = wsMatch ? wsMatch[0].length : 0;
+        if (rest.slice(wsLen).startsWith(p)) {
+          afterCursor += wsLen + p.length;
+        } else {
+          const prevCh = afterCursor > 0 ? result[afterCursor - 1] : "";
+          const ins = formatTranslationSpaceBeforePunct(prevCh, p);
+          result = result.slice(0, afterCursor) + ins + result.slice(afterCursor);
+          afterCursor += ins.length;
+        }
+      }
+    }
+
+    cursor = afterCursor;
+  }
+
+  return result;
+}
+
+function buildTranslationChunkNode(
   item,
   idx,
   totalAtLevel,
   depth,
   idxPath,
-  tokenCursorRef
+  tokenCursorRef,
+  punctContext
 ) {
   const subChunks = Array.isArray(item.sub_chunks) ? item.sub_chunks : [];
-  const hlIds = resolveTranslationChunkTokenIds(
+  const cursorBeforeGroup = tokenCursorRef.pos;
+  let hlIds = resolveTranslationChunkTokenIds(
     item,
     idx,
     totalAtLevel,
@@ -3233,17 +3475,9 @@ function createTranslationChunkNodeElement(
   );
 
   if (subChunks.length > 0) {
+    tokenCursorRef.pos = cursorBeforeGroup;
     const groupEl = document.createElement("div");
     groupEl.className = `translation-chunk-group${depth > 0 ? " is-nested-group" : ""} ${getTranslationRoleClass(item.role)}`;
-
-    if (hlIds.length > 0) {
-      groupEl.classList.add("translation-hl-item");
-      groupEl.dataset.hlIds = hlIds.join(",");
-      groupEl.dataset.hlKind = "translation-group";
-      groupEl.dataset.hlIdx = idxPath;
-      groupEl.setAttribute("role", "button");
-      groupEl.setAttribute("tabindex", "0");
-    }
 
     const head = document.createElement("div");
     head.className = "translation-chunk-group-head";
@@ -3256,6 +3490,8 @@ function createTranslationChunkNodeElement(
     const subWrap = document.createElement("div");
     subWrap.className = "translation-sub-chunks";
 
+    const childIdSet = new Set();
+
     subChunks.forEach((subItem, subIdx) => {
       if (subIdx > 0) {
         const subSlash = document.createElement("span");
@@ -3264,21 +3500,41 @@ function createTranslationChunkNodeElement(
         subSlash.textContent = "/";
         subWrap.appendChild(subSlash);
       }
-      subWrap.appendChild(
-        createTranslationChunkNodeElement(
-          subItem,
-          subIdx,
-          subChunks.length,
-          depth + 1,
-          `${idxPath}.${subIdx}`,
-          tokenCursorRef
-        )
+      const childNode = buildTranslationChunkNode(
+        subItem,
+        subIdx,
+        subChunks.length,
+        depth + 1,
+        `${idxPath}.${subIdx}`,
+        tokenCursorRef,
+        punctContext
       );
+      subWrap.appendChild(childNode.el);
+      if (Array.isArray(childNode.hlIds)) {
+        childNode.hlIds.forEach((id) => childIdSet.add(id));
+      }
     });
+
+    if (hlIds.length === 0 && childIdSet.size > 0) {
+      hlIds = Array.from(childIdSet).sort((a, b) => a - b);
+    }
+
+    if (hlIds.length > 0) {
+      groupEl.classList.add("translation-hl-item");
+      groupEl.dataset.hlIds = hlIds.join(",");
+      groupEl.dataset.hlKind = "translation-group";
+      groupEl.dataset.hlIdx = idxPath;
+      groupEl.setAttribute("role", "button");
+      groupEl.setAttribute("tabindex", "0");
+    }
 
     groupEl.appendChild(head);
     groupEl.appendChild(subWrap);
-    return groupEl;
+
+    return {
+      el: groupEl,
+      hlIds
+    };
   }
 
   const box = document.createElement("div");
@@ -3302,7 +3558,11 @@ function createTranslationChunkNodeElement(
 
   const enSpan = document.createElement("span");
   enSpan.className = "translation-chunk-en";
-  enSpan.textContent = item.english || "";
+  enSpan.textContent = decorateTranslationEnglishWithPunct(
+    item.english || "",
+    hlIds,
+    punctContext
+  );
 
   head.appendChild(roleSpan);
   head.appendChild(enSpan);
@@ -3313,7 +3573,11 @@ function createTranslationChunkNodeElement(
 
   box.appendChild(head);
   box.appendChild(jaDiv);
-  return box;
+
+  return {
+    el: box,
+    hlIds
+  };
 }
 
 function renderTranslationResult(data, options = {}) {
@@ -3322,6 +3586,10 @@ function renderTranslationResult(data, options = {}) {
   }
 
   const collapsed = Boolean(options && options.collapsed);
+  const punctContext =
+    currentTranslationContext && currentTranslationContext.punctContext
+      ? currentTranslationContext.punctContext
+      : null;
 
   translationChunksEl.innerHTML = "";
   const chunkItems = Array.isArray(data.chunk_translations) ? data.chunk_translations : [];
@@ -3336,16 +3604,16 @@ function renderTranslationResult(data, options = {}) {
       translationChunksEl.appendChild(slash);
     }
 
-    translationChunksEl.appendChild(
-      createTranslationChunkNodeElement(
-        item,
-        idx,
-        chunkItems.length,
-        0,
-        String(idx),
-        tokenCursorRef
-      )
+    const builtNode = buildTranslationChunkNode(
+      item,
+      idx,
+      chunkItems.length,
+      0,
+      String(idx),
+      tokenCursorRef,
+      punctContext
     );
+    translationChunksEl.appendChild(builtNode.el);
   });
 
   translationLiteralEl.textContent = data.literal_translation || "";
@@ -3393,6 +3661,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   }
   const tokens = Array.isArray(options && options.tokens) ? options.tokens : [];
   const validTokens = tokens.filter((t) => t && t.pos !== "PUNCT");
+  const punctContext = buildTranslationPunctContext(tokens);
   const isAiView = currentAnalysisSource === "ai";
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
@@ -3409,6 +3678,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     chunks: buildTranslationChunkHierarchy(displayChunks, tokens),
     chunkTokenSpans: buildTranslationChunkTokenSpans(displayChunks, tokens),
     validTokens,
+    punctContext,
     interpretationLabel
   };
 
