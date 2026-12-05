@@ -282,6 +282,68 @@ export function initCorefMap(options = {}) {
     let isLoading = false;
     let focusedGroupId = null;
     let abortController = null;
+    const collapseTimers = new WeakMap();
+
+    function setSmoothCollapseOpen(collapseEl, open, opts = {}) {
+        if (!collapseEl) return;
+        const nextOpen = Boolean(open);
+        const prefersReducedMotion =
+            typeof window !== "undefined" &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const animate = opts.animate !== false && !prefersReducedMotion;
+
+        const prev = collapseTimers.get(collapseEl);
+        if (prev) {
+            clearTimeout(prev.timerId);
+            if (prev.onTransitionEnd) {
+                collapseEl.removeEventListener("transitionend", prev.onTransitionEnd);
+            }
+            collapseTimers.delete(collapseEl);
+        }
+
+        if (nextOpen) {
+            collapseEl.setAttribute("aria-hidden", "false");
+            collapseEl.classList.remove("hidden");
+            if (animate) {
+                void collapseEl.offsetHeight;
+            }
+            collapseEl.classList.add("is-open");
+            return;
+        }
+
+        collapseEl.setAttribute("aria-hidden", "true");
+        if (!animate || collapseEl.classList.contains("hidden")) {
+            collapseEl.classList.remove("is-open");
+            collapseEl.classList.add("hidden");
+            return;
+        }
+
+        collapseEl.classList.remove("is-open");
+
+        const finishClose = () => {
+            const current = collapseTimers.get(collapseEl);
+            if (current) {
+                clearTimeout(current.timerId);
+                if (current.onTransitionEnd) {
+                    collapseEl.removeEventListener("transitionend", current.onTransitionEnd);
+                }
+                collapseTimers.delete(collapseEl);
+            }
+            if (!collapseEl.classList.contains("is-open")) {
+                collapseEl.classList.add("hidden");
+            }
+        };
+
+        const onTransitionEnd = (e) => {
+            if (e.target === collapseEl && e.propertyName === "grid-template-rows") {
+                finishClose();
+            }
+        };
+        collapseEl.addEventListener("transitionend", onTransitionEnd);
+        const timerId = setTimeout(finishClose, 340);
+        collapseTimers.set(collapseEl, { timerId, onTransitionEnd });
+    }
 
     function resolveEffectiveHost(requestedHost) {
         if (
@@ -1081,8 +1143,15 @@ export function initCorefMap(options = {}) {
                     </svg>
                 `;
 
+                const listCollapse = document.createElement("div");
+                listCollapse.className = "smooth-collapse coref-non-ref-collapse hidden";
+                listCollapse.setAttribute("aria-hidden", "true");
+
+                const listCollapseInner = document.createElement("div");
+                listCollapseInner.className = "smooth-collapse-inner";
+
                 const wrapDiv = document.createElement("div");
-                wrapDiv.className = "coref-non-ref-list hidden";
+                wrapDiv.className = "coref-non-ref-list smooth-collapse-content";
                 nonRefs.forEach((item) => {
                     const chip = document.createElement("span");
                     chip.className = "coref-non-ref-item";
@@ -1103,13 +1172,17 @@ export function initCorefMap(options = {}) {
                     wrapDiv.appendChild(chip);
                 });
 
+                listCollapseInner.appendChild(wrapDiv);
+                listCollapse.appendChild(listCollapseInner);
+
                 toggleBtn.addEventListener("click", () => {
-                    const isHidden = wrapDiv.classList.toggle("hidden");
-                    toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+                    const nextOpen = !listCollapse.classList.contains("is-open");
+                    toggleBtn.setAttribute("aria-expanded", String(nextOpen));
+                    setSmoothCollapseOpen(listCollapse, nextOpen, { animate: true });
                 });
 
                 nonRefEl.appendChild(toggleBtn);
-                nonRefEl.appendChild(wrapDiv);
+                nonRefEl.appendChild(listCollapse);
                 nonRefEl.classList.remove("hidden");
             } else {
                 nonRefEl.classList.add("hidden");
@@ -1233,16 +1306,22 @@ export function initCorefMap(options = {}) {
         if (nextOpen) {
             const wasOpen = isPanelOpen;
             const prevHost = panelHost;
+            const nextHost = resolveEffectiveHost(requestedHost);
+            const hostChanged = wasOpen && prevHost !== nextHost;
+            if (hostChanged && panelEl) {
+                setSmoothCollapseOpen(panelEl, false, { animate: false });
+            }
             mountPanelToHost(requestedHost);
             isPanelOpen = true;
-            if (panelEl) panelEl.classList.remove("hidden");
+            if (panelEl) {
+                setSmoothCollapseOpen(panelEl, true, { animate: !silent });
+            }
             syncToggleButtonUi();
             if ((!wasOpen || prevHost !== panelHost) && !silent) {
                 onPanelOpenChange(true, { host: panelHost });
             }
             if (
-                wasOpen &&
-                prevHost !== panelHost &&
+                hostChanged &&
                 !(options && options.forceRefresh)
             ) {
                 if (currentData) {
@@ -1262,7 +1341,9 @@ export function initCorefMap(options = {}) {
             setLoadingVisible(false);
             isPanelOpen = false;
             focusedGroupId = null;
-            if (panelEl) panelEl.classList.add("hidden");
+            if (panelEl) {
+                setSmoothCollapseOpen(panelEl, false, { animate: !silent });
+            }
             syncToggleButtonUi();
             clearAllHighlights();
             if (wasOpen && !silent) {
@@ -1327,11 +1408,13 @@ export function initCorefMap(options = {}) {
         currentTokens = [];
         currentData = null;
         focusedGroupId = null;
+        if (panelEl) {
+            setSmoothCollapseOpen(panelEl, false, { animate: false });
+        }
         mountPanelToHost("chunk");
         clearError();
         setLoadingVisible(false);
         isPanelOpen = false;
-        if (panelEl) panelEl.classList.add("hidden");
         syncToggleButtonUi();
         clearAllHighlights();
         renderPanelBody();

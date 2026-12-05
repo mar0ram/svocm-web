@@ -1230,6 +1230,71 @@ export function initSpeechPlayer(options = {}) {
         return hasSpeakableChars(fullText);
     }
 
+    let panelCollapseTimerId = null;
+    let panelCollapseEndHandler = null;
+
+    function clearPanelCollapseTransition() {
+        if (panelCollapseTimerId !== null) {
+            clearTimeout(panelCollapseTimerId);
+            panelCollapseTimerId = null;
+        }
+        if (panelEl && panelCollapseEndHandler) {
+            panelEl.removeEventListener("transitionend", panelCollapseEndHandler);
+            panelCollapseEndHandler = null;
+        }
+    }
+
+    function setPanelCollapseOpen(open, opts = {}) {
+        if (!panelEl) return;
+        const nextOpen = Boolean(open);
+        if (!panelEl.classList.contains("smooth-collapse")) {
+            panelEl.classList.toggle("hidden", !nextOpen);
+            return;
+        }
+
+        const prefersReducedMotion =
+            typeof window !== "undefined" &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const animate = opts.animate !== false && !prefersReducedMotion;
+
+        clearPanelCollapseTransition();
+
+        if (nextOpen) {
+            panelEl.setAttribute("aria-hidden", "false");
+            panelEl.classList.remove("hidden");
+            if (animate) {
+                void panelEl.offsetHeight;
+            }
+            panelEl.classList.add("is-open");
+            return;
+        }
+
+        panelEl.setAttribute("aria-hidden", "true");
+        if (!animate || panelEl.classList.contains("hidden")) {
+            panelEl.classList.remove("is-open");
+            panelEl.classList.add("hidden");
+            return;
+        }
+
+        panelEl.classList.remove("is-open");
+
+        const finishClose = () => {
+            clearPanelCollapseTransition();
+            if (!panelEl.classList.contains("is-open")) {
+                panelEl.classList.add("hidden");
+            }
+        };
+
+        panelCollapseEndHandler = (e) => {
+            if (e.target === panelEl && e.propertyName === "grid-template-rows") {
+                finishClose();
+            }
+        };
+        panelEl.addEventListener("transitionend", panelCollapseEndHandler);
+        panelCollapseTimerId = setTimeout(finishClose, 340);
+    }
+
     function updateControlsUi() {
         const isActivePlaying = playbackState === "playing";
         const isLoading = playbackState === "loading";
@@ -1239,10 +1304,6 @@ export function initSpeechPlayer(options = {}) {
             toggleBtn.classList.toggle("is-active", isPanelOpen);
             toggleBtn.classList.toggle("is-speaking", isActivePlaying || isLoading);
             toggleBtn.setAttribute("aria-pressed", String(isPanelOpen));
-        }
-
-        if (panelEl) {
-            panelEl.classList.toggle("hidden", !isPanelOpen);
         }
 
         if (modeChunkBtn) {
@@ -2373,6 +2434,7 @@ export function initSpeechPlayer(options = {}) {
         } else {
             resetPanelDefaultsExceptKeepSettings();
         }
+        setPanelCollapseOpen(isPanelOpen, { animate: !(openOptions && openOptions.silent) });
         updateControlsUi();
         if (isPanelOpen) {
             loadBackendVoicesFromServer();
@@ -2612,6 +2674,7 @@ export function initSpeechPlayer(options = {}) {
     window.addEventListener("beforeunload", () => stop({ silent: true }));
     window.addEventListener("pagehide", () => stop({ silent: true }));
 
+    setPanelCollapseOpen(isPanelOpen, { animate: false });
     updateControlsUi();
 
     return {

@@ -6,7 +6,9 @@ import {
 import {
   annotateSpecialRolesAndRelatives,
   buildDisplayChunksHierarchy,
+  getApposBorderClass,
   getChunkDisplayRoleText,
+  getCoordBorderClass,
   hasAdnominalModifierSubChunk,
   isAdnominalHeadSubChunk,
   isCoordContainerRole,
@@ -15,7 +17,8 @@ import {
 import {
   renderChunks,
   renderGrammarCheckTable,
-  renderTokensTable
+  renderTokensTable,
+  setNestedChunkExpanded
 } from "./js/chunk_renderer.js";
 import { buildHierarchicalTreeSvg } from "./js/tree_renderer.js";
 import {
@@ -79,6 +82,7 @@ const paragraphPreviewBox = document.getElementById("paragraph-preview-box");
 const paragraphPreviewContent = document.getElementById("paragraph-preview-content");
 const paragraphMarkerToggleBtn = document.getElementById("paragraph-marker-toggle-btn");
 const paragraphMarkerLegend = document.getElementById("paragraph-marker-legend");
+const paragraphMarkerLegendCollapse = document.getElementById("paragraph-marker-legend-collapse");
 const paragraphSpeechToggleBtn = document.getElementById("paragraph-speech-toggle-btn");
 const paragraphCorefToggleBtn = document.getElementById("paragraph-coref-toggle-btn");
 const paragraphSpeechBar = document.getElementById("paragraph-speech-bar");
@@ -362,7 +366,7 @@ if (clearBtn) {
     isParagraphSpeechPlaybackActive = false;
     setParagraphSpeechSettingsOpen(false);
     clearParagraphSpeechHighlight();
-    setStudyMode(false);
+    setStudyMode(false, { silent: true });
     setTreeFullscreen(false);
     clearCrossHighlight();
     resetParagraphNavState();
@@ -1002,6 +1006,143 @@ function triggerButtonBurst(btn) {
   activeButtonBursts.set(btn, { svg, timerId });
 }
 
+// 3.3.4. 共通の下方向展開・収納アニメーション制御＆detailsカード開閉アニメーション
+const smoothCollapseStates = new WeakMap();
+
+function setSmoothCollapseOpen(collapseEl, open, options = {}) {
+  if (!collapseEl) return;
+  const nextOpen = Boolean(open);
+  if (!collapseEl.classList.contains("smooth-collapse")) {
+    collapseEl.classList.toggle("hidden", !nextOpen);
+    return;
+  }
+
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animate = options.animate !== false && !prefersReducedMotion;
+
+  const prev = smoothCollapseStates.get(collapseEl);
+  if (prev) {
+    clearTimeout(prev.timerId);
+    if (prev.onTransitionEnd) {
+      collapseEl.removeEventListener("transitionend", prev.onTransitionEnd);
+    }
+    smoothCollapseStates.delete(collapseEl);
+  }
+
+  if (nextOpen) {
+    collapseEl.setAttribute("aria-hidden", "false");
+    collapseEl.classList.remove("hidden");
+    if (animate) {
+      void collapseEl.offsetHeight;
+    }
+    collapseEl.classList.add("is-open");
+    return;
+  }
+
+  collapseEl.setAttribute("aria-hidden", "true");
+  if (!animate || collapseEl.classList.contains("hidden")) {
+    collapseEl.classList.remove("is-open");
+    collapseEl.classList.add("hidden");
+    return;
+  }
+
+  collapseEl.classList.remove("is-open");
+
+  const finishClose = () => {
+    const current = smoothCollapseStates.get(collapseEl);
+    if (current) {
+      clearTimeout(current.timerId);
+      if (current.onTransitionEnd) {
+        collapseEl.removeEventListener("transitionend", current.onTransitionEnd);
+      }
+      smoothCollapseStates.delete(collapseEl);
+    }
+    if (!collapseEl.classList.contains("is-open")) {
+      collapseEl.classList.add("hidden");
+    }
+  };
+
+  const onTransitionEnd = (e) => {
+    if (e.target === collapseEl && e.propertyName === "grid-template-rows") {
+      finishClose();
+    }
+  };
+  collapseEl.addEventListener("transitionend", onTransitionEnd);
+  const timerId = setTimeout(finishClose, 340);
+  smoothCollapseStates.set(collapseEl, { timerId, onTransitionEnd });
+}
+
+function initCollapsibleCardAnimations() {
+  const detailsList = document.querySelectorAll("details.collapsible-card");
+  const detailsStates = new WeakMap();
+
+  detailsList.forEach((detailsEl) => {
+    const summaryEl = detailsEl.querySelector(":scope > summary.collapsible-summary");
+    const bodyEl = detailsEl.querySelector(":scope > .collapsible-body");
+    if (!summaryEl || !bodyEl) return;
+
+    if (detailsEl.open) {
+      detailsEl.classList.add("is-open");
+    }
+
+    const clearPending = () => {
+      const prev = detailsStates.get(detailsEl);
+      if (!prev) return;
+      clearTimeout(prev.timerId);
+      if (prev.onTransitionEnd) {
+        bodyEl.removeEventListener("transitionend", prev.onTransitionEnd);
+      }
+      detailsStates.delete(detailsEl);
+    };
+
+    summaryEl.addEventListener("click", (e) => {
+      e.preventDefault();
+      clearPending();
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const isCurrentlyOpen =
+        detailsEl.open && detailsEl.classList.contains("is-open");
+
+      if (prefersReducedMotion) {
+        detailsEl.open = !isCurrentlyOpen;
+        detailsEl.classList.toggle("is-open", !isCurrentlyOpen);
+        return;
+      }
+
+      if (!isCurrentlyOpen) {
+        detailsEl.open = true;
+        void bodyEl.offsetHeight;
+        detailsEl.classList.add("is-open");
+        return;
+      }
+
+      detailsEl.classList.remove("is-open");
+      const finishClose = () => {
+        clearPending();
+        if (!detailsEl.classList.contains("is-open")) {
+          detailsEl.open = false;
+        }
+      };
+      const onTransitionEnd = (ev) => {
+        if (ev.target === bodyEl && ev.propertyName === "grid-template-rows") {
+          finishClose();
+        }
+      };
+      bodyEl.addEventListener("transitionend", onTransitionEnd);
+      const timerId = setTimeout(finishClose, 340);
+      detailsStates.set(detailsEl, { timerId, onTransitionEnd });
+    });
+  });
+}
+
+initCollapsibleCardAnimations();
+
 // 3.3.5. 段階表示（サイトトランスレーション／精読テスト）モード＆楕円インジケーター移動アニメーション
 function clearStudyRevealedChunks() {
   const chunksContainer = document.getElementById("en-chunks");
@@ -1160,7 +1301,11 @@ function setStudyMode(active, options = {}) {
     isStudyModeActive = true;
     currentStudyStep = targetStep;
     document.body.classList.add("study-mode-active");
-    if (studyModeBar) studyModeBar.classList.remove("hidden");
+    if (studyModeBar) {
+      setSmoothCollapseOpen(studyModeBar, true, {
+        animate: !(options && options.silent)
+      });
+    }
     if (studyModeBtn) {
       studyModeBtn.classList.add("is-active");
       studyModeBtn.setAttribute("aria-pressed", "true");
@@ -1183,7 +1328,11 @@ function setStudyMode(active, options = {}) {
     document.body.classList.remove("study-mode-active");
     delete document.body.dataset.studyStep;
     syncPatternBadgeDisplay();
-    if (studyModeBar) studyModeBar.classList.add("hidden");
+    if (studyModeBar) {
+      setSmoothCollapseOpen(studyModeBar, false, {
+        animate: !(options && options.silent)
+      });
+    }
     if (studyPlainSentence) studyPlainSentence.classList.add("hidden");
     if (studyModeBtn) {
       studyModeBtn.classList.remove("is-active");
@@ -1251,9 +1400,6 @@ function initStudyModeControls() {
     studyModeBtn.addEventListener("click", () => {
       const willOpen = !isStudyModeActive;
       setStudyMode(willOpen, { step: 1 });
-      if (willOpen && isStudyModeActive) {
-        triggerButtonBurst(studyModeBtn);
-      }
     });
   }
 
@@ -1979,9 +2125,10 @@ function refreshAllParagraphPreviewMarkers() {
   if (corefMap) corefMap.syncHighlights();
 }
 
-function syncParagraphMarkerToggleUi() {
+function syncParagraphMarkerToggleUi(options = {}) {
   const detectedCategories = getDetectedParagraphMarkerCategories();
   const hasMarkers = detectedCategories.length > 0;
+  const animate = Boolean(options && options.animate);
 
   if (paragraphMarkerToggleBtn) {
     paragraphMarkerToggleBtn.classList.toggle("hidden", !hasMarkers);
@@ -2000,8 +2147,9 @@ function syncParagraphMarkerToggleUi() {
   }
 
   if (paragraphMarkerLegend) {
-    paragraphMarkerLegend.innerHTML = "";
-    if (hasMarkers && isParagraphMarkersEnabled) {
+    const shouldShowLegend = hasMarkers && isParagraphMarkersEnabled;
+    if (shouldShowLegend) {
+      paragraphMarkerLegend.innerHTML = "";
       detectedCategories.forEach((catKey) => {
         const cat = DISCOURSE_CATEGORIES[catKey];
         if (!cat) return;
@@ -2013,8 +2161,18 @@ function syncParagraphMarkerToggleUi() {
         item.appendChild(badge);
         paragraphMarkerLegend.appendChild(item);
       });
-      paragraphMarkerLegend.classList.remove("hidden");
+      if (paragraphMarkerLegendCollapse) {
+        setSmoothCollapseOpen(paragraphMarkerLegendCollapse, true, { animate });
+      } else {
+        paragraphMarkerLegend.classList.remove("hidden");
+      }
+    } else if (paragraphMarkerLegendCollapse) {
+      setSmoothCollapseOpen(paragraphMarkerLegendCollapse, false, { animate });
+      if (!hasMarkers) {
+        paragraphMarkerLegend.innerHTML = "";
+      }
     } else {
+      paragraphMarkerLegend.innerHTML = "";
       paragraphMarkerLegend.classList.add("hidden");
     }
   }
@@ -2028,9 +2186,9 @@ function setParagraphMarkersEnabled(enabled, options = {}) {
         DISCOURSE_MARKER_STORAGE_KEY,
         isParagraphMarkersEnabled ? "1" : "0"
       );
-    } catch (_) { }
+    } catch (_) {}
   }
-  syncParagraphMarkerToggleUi();
+  syncParagraphMarkerToggleUi({ animate: true });
   refreshAllParagraphPreviewMarkers();
 }
 
@@ -2048,10 +2206,12 @@ function saveCurrentParagraphSentenceState() {
   updateParagraphPreviewSentence(loadedParagraphIndex);
 }
 
-function setParagraphPreviewOpen(open) {
+function setParagraphPreviewOpen(open, options = {}) {
   isParagraphPreviewOpen = Boolean(open);
   if (paragraphPreviewBox) {
-    paragraphPreviewBox.classList.toggle("hidden", !isParagraphPreviewOpen);
+    setSmoothCollapseOpen(paragraphPreviewBox, isParagraphPreviewOpen, {
+      animate: options.animate !== false
+    });
   }
   if (paragraphPreviewToggleBtn) {
     paragraphPreviewToggleBtn.classList.toggle("is-active", isParagraphPreviewOpen);
@@ -2076,7 +2236,7 @@ function resetParagraphNavState() {
   loadedParagraphIndex = -1;
   paragraphAnalysisCache.clear();
   paragraphTabPill.reset();
-  setParagraphPreviewOpen(false);
+  setParagraphPreviewOpen(false, { animate: false });
   if (paragraphLoadingBadge) paragraphLoadingBadge.classList.add("hidden");
   if (paragraphSentenceTabs) {
     paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => btn.remove());
@@ -2530,8 +2690,8 @@ function applyCrossHighlight(ids, options = {}) {
         if (isSameIdList(elIds, normalized)) {
           el.classList.add("is-hl-active");
         } else {
-          const subBox = el.querySelector(":scope > .sub-chunks-container");
-          if (subBox && subBox.classList.contains("hidden")) {
+          const subCollapse = el.querySelector(":scope > .sub-chunks-collapse");
+          if (subCollapse && !subCollapse.classList.contains("is-open")) {
             el.classList.add("is-hl-related");
           }
         }
@@ -3252,6 +3412,51 @@ function buildTranslationChunkTokenSpans(displayChunks, tokens) {
     .filter((entry) => entry.text.length > 0);
 }
 
+function buildTranslationGroupStyleMap(displayChunks, tokens) {
+  const styleMap = new Map();
+  if (!Array.isArray(displayChunks)) return styleMap;
+  const validTokenIds = Array.isArray(tokens)
+    ? tokens.filter((t) => t && t.pos !== "PUNCT").map((t) => t.id)
+    : [];
+
+  function registerNode(node) {
+    if (!node || typeof node !== "object" || node.is_equal_sep) return;
+    const hasCoord = node.coord_group !== null && node.coord_group !== undefined;
+    const hasAppos = node.appos_group !== null && node.appos_group !== undefined;
+    if (hasCoord || hasAppos) {
+      const ids = extractChunkTokenIdsFromTokens(node, validTokenIds);
+      if (ids.length > 0) {
+        const key = ids.join(",");
+        const prev = styleMap.get(key) || { coordGroup: null, apposGroup: null };
+        styleMap.set(key, {
+          coordGroup: prev.coordGroup ?? (hasCoord ? node.coord_group : null),
+          apposGroup: prev.apposGroup ?? (hasAppos ? node.appos_group : null)
+        });
+      }
+    }
+    if (Array.isArray(node.sub_chunks)) {
+      node.sub_chunks.forEach(registerNode);
+    }
+  }
+
+  displayChunks.forEach(registerNode);
+  return styleMap;
+}
+
+function getTranslationGroupBorderClasses(hlIds, ctx) {
+  if (!Array.isArray(hlIds) || hlIds.length === 0 || !ctx || !ctx.groupStyleByIds) {
+    return "";
+  }
+  const styleInfo = ctx.groupStyleByIds.get(hlIds.join(","));
+  if (!styleInfo) return "";
+  const classes = [];
+  const coordCls = getCoordBorderClass(styleInfo.coordGroup);
+  if (coordCls) classes.push(coordCls);
+  const apposCls = getApposBorderClass(styleInfo.apposGroup);
+  if (apposCls) classes.push(apposCls);
+  return classes.join(" ");
+}
+
 function resolveTranslationChunkTokenIds(
   item,
   idx,
@@ -3618,6 +3823,14 @@ function buildTranslationChunkNode(
       hlIds = Array.from(childIdSet).sort((a, b) => a - b);
     }
 
+    const groupBorderCls = getTranslationGroupBorderClasses(
+      hlIds,
+      currentTranslationContext
+    );
+    if (groupBorderCls) {
+      groupEl.className += ` ${groupBorderCls}`;
+    }
+
     if (hlIds.length > 0) {
       groupEl.classList.add("translation-hl-item");
       groupEl.dataset.hlIds = hlIds.join(",");
@@ -3637,7 +3850,11 @@ function buildTranslationChunkNode(
   }
 
   const box = document.createElement("div");
-  box.className = `translation-chunk-item ${getTranslationRoleClass(item.role)}`;
+  const itemBorderCls = getTranslationGroupBorderClasses(
+    hlIds,
+    currentTranslationContext
+  );
+  box.className = `translation-chunk-item ${getTranslationRoleClass(item.role)}${itemBorderCls ? ` ${itemBorderCls}` : ""}`;
 
   if (hlIds.length > 0) {
     box.classList.add("translation-hl-item");
@@ -3776,6 +3993,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
     pattern,
     chunks: buildTranslationChunkHierarchy(displayChunks, tokens),
     chunkTokenSpans: buildTranslationChunkTokenSpans(displayChunks, tokens),
+    groupStyleByIds: buildTranslationGroupStyleMap(displayChunks, tokens),
     validTokens,
     punctContext,
     interpretationLabel
@@ -4467,8 +4685,8 @@ function captureExpandedChunkStates(chunksContainer) {
   if (!chunksContainer) return [];
   const states = [];
   chunksContainer.querySelectorAll(".chunk-nested").forEach((box) => {
-    const subContainer = box.querySelector(":scope > .sub-chunks-container");
-    if (!subContainer || subContainer.classList.contains("hidden")) return;
+    const subCollapse = box.querySelector(":scope > .sub-chunks-collapse");
+    if (!subCollapse || !subCollapse.classList.contains("is-open")) return;
     const startVal = Number(box.dataset.chunkStart);
     const endVal = Number(box.dataset.chunkEnd);
     const textEl = box.querySelector(":scope > .chunk-nested-header .chunk-text");
@@ -4507,16 +4725,7 @@ function restoreExpandedChunkStates(chunksContainer, expandedStates) {
     });
 
     if (matched) {
-      const subContainer = box.querySelector(":scope > .sub-chunks-container");
-      const toggleBtn = box.querySelector(":scope > .chunk-nested-header .chunk-toggle-btn");
-      if (subContainer) subContainer.classList.remove("hidden");
-      if (toggleBtn) {
-        const toggleLabel = toggleBtn.querySelector(".chunk-toggle-label");
-        if (toggleLabel) {
-          toggleLabel.textContent = "閉じる";
-        }
-        toggleBtn.setAttribute("aria-expanded", "true");
-      }
+      setNestedChunkExpanded(box, true, { animate: false });
     }
   });
 }

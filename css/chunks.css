@@ -239,14 +239,15 @@
     flex-direction: column;
     align-items: stretch;
     justify-content: flex-start;
-    gap: 8px;
+    gap: 0;
     padding: 8px 11px 10px;
     border: 1px solid #d6d3d1;
     border-top: 3px solid var(--role-border, #64748b);
     background-color: #fafaf9;
 }
 
-.chunk-box.chunk-nested:has(> .sub-chunks-container:not(.hidden)) {
+.chunk-box.chunk-nested.is-expanded,
+.chunk-box.chunk-nested.is-collapsing {
     flex: 1 1 100%;
     width: 100%;
 }
@@ -260,7 +261,8 @@
     width: 100%;
 }
 
-.chunk-box.chunk-nested:has(> .sub-chunks-container:not(.hidden)) > .chunk-nested-header > .chunk-text {
+.chunk-box.chunk-nested.is-expanded > .chunk-nested-header > .chunk-text,
+.chunk-box.chunk-nested.is-collapsing > .chunk-nested-header > .chunk-text {
     display: none;
 }
 
@@ -308,7 +310,29 @@
     transform: rotate(180deg);
 }
 
-/* 展開される内側コンテナ（横に連結して折り返す） */
+/* 展開される内側コンテナ（下方向へ滑らかに開閉・横に連結して折り返す） */
+.sub-chunks-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    width: 100%;
+    pointer-events: none;
+    transition:
+        grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.22s ease;
+}
+
+.sub-chunks-collapse.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.sub-chunks-collapse-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+
 .sub-chunks-container {
     display: flex;
     flex-direction: row;
@@ -316,12 +340,26 @@
     align-items: stretch;
     gap: 8px;
     width: 100%;
-    padding: 0;
+    padding: 8px 0 0;
     margin-left: 0;
     background: transparent;
     border-radius: 0;
     border: none;
     --role-badge: initial;
+    transform: translateY(-6px);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sub-chunks-collapse.is-open .sub-chunks-container {
+    transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sub-chunks-collapse,
+    .sub-chunks-container,
+    .chunk-toggle-chevron {
+        transition: none;
+    }
 }
 
 .inline-chunk-item {
@@ -530,54 +568,61 @@
     --role-badge: #334155;
 }
 
-/* 等位接続グループ (coord_group) 用の明るめで見やすい枠線カラー */
+/* 等位接続グループ (coord_group) 用の底辺カラーライン＋底辺ティント */
 :is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border {
-    border-width: 2px;
-    border-top-width: 3px;
-    border-color: var(--coord-color);
+    border-bottom: 3px solid var(--coord-color);
+    background-image: linear-gradient(to top, var(--coord-tint) 0%, transparent 32px);
 }
 
 .coord-border-1 {
-    --coord-color: #06b6d4;
+    --coord-color: #0891b2;
+    --coord-tint: rgba(6, 182, 212, 0.14);
 }
 
 .coord-border-2 {
-    --coord-color: #ec4899;
+    --coord-color: #db2777;
+    --coord-tint: rgba(236, 72, 153, 0.13);
 }
 
 .coord-border-3 {
-    --coord-color: #6366f1;
+    --coord-color: #4f46e5;
+    --coord-tint: rgba(99, 102, 241, 0.13);
 }
 
 .coord-border-4 {
-    --coord-color: #f97316;
+    --coord-color: #ea580c;
+    --coord-tint: rgba(249, 115, 22, 0.13);
 }
 
 .coord-border-5 {
     --coord-color: #65a30d;
+    --coord-tint: rgba(101, 163, 13, 0.14);
 }
 
-/* 同格グループ (appos_group) 用の淡い紫系実線枠カラー */
+/* 同格グループ (appos_group) 用の底辺カラーライン＋底辺ティント */
 :is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).appos-border {
-    border-width: 2.5px;
-    border-style: solid;
-    border-color: var(--appos-color);
+    border-bottom: 3px solid var(--appos-color);
+    background-image: linear-gradient(to top, var(--appos-tint) 0%, transparent 32px);
 }
 
 .appos-border-1 {
-    --appos-color: #c084fc;
+    --appos-color: #9333ea;
+    --appos-tint: rgba(168, 85, 247, 0.14);
 }
 
 .appos-border-2 {
-    --appos-color: #e879f9;
+    --appos-color: #c026d3;
+    --appos-tint: rgba(217, 70, 239, 0.13);
 }
 
 .appos-border-3 {
-    --appos-color: #b48ead;
+    --appos-color: #9d5c8c;
+    --appos-tint: rgba(180, 142, 173, 0.18);
 }
 
 .appos-border-4 {
-    --appos-color: #9f7aea;
+    --appos-color: #7c3aed;
+    --appos-tint: rgba(139, 92, 246, 0.14);
 }
 
 /* 凡例 */

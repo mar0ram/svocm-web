@@ -494,6 +494,87 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
     });
 }
 
+const nestedCollapseStates = new WeakMap();
+
+export function setNestedChunkExpanded(chunkBox, expanded, options = {}) {
+    if (!chunkBox) return;
+    const subCollapse = chunkBox.querySelector(":scope > .sub-chunks-collapse");
+    const toggleBtn = chunkBox.querySelector(":scope > .chunk-nested-header .chunk-toggle-btn");
+    const toggleLabel = toggleBtn ? toggleBtn.querySelector(".chunk-toggle-label") : null;
+    if (!subCollapse) return;
+
+    const nextExpanded = Boolean(expanded);
+    const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animate = options.animate !== false && !prefersReducedMotion;
+
+    const prevState = nestedCollapseStates.get(subCollapse);
+    if (prevState) {
+        clearTimeout(prevState.timerId);
+        if (prevState.onTransitionEnd) {
+            subCollapse.removeEventListener("transitionend", prevState.onTransitionEnd);
+        }
+        nestedCollapseStates.delete(subCollapse);
+    }
+
+    if (toggleLabel) {
+        toggleLabel.textContent = nextExpanded ? "閉じる" : "表示";
+    }
+    if (toggleBtn) {
+        toggleBtn.setAttribute("aria-expanded", String(nextExpanded));
+    }
+
+    if (nextExpanded) {
+        chunkBox.classList.remove("is-collapsing");
+        chunkBox.classList.add("is-expanded");
+        subCollapse.setAttribute("aria-hidden", "false");
+        subCollapse.classList.remove("hidden");
+        if (animate) {
+            void subCollapse.offsetHeight;
+        }
+        subCollapse.classList.add("is-open");
+        return;
+    }
+
+    chunkBox.classList.remove("is-expanded");
+    subCollapse.setAttribute("aria-hidden", "true");
+    if (!animate || subCollapse.classList.contains("hidden")) {
+        chunkBox.classList.remove("is-collapsing");
+        subCollapse.classList.remove("is-open");
+        subCollapse.classList.add("hidden");
+        return;
+    }
+
+    chunkBox.classList.add("is-collapsing");
+    subCollapse.classList.remove("is-open");
+
+    const finishClose = () => {
+        const currentState = nestedCollapseStates.get(subCollapse);
+        if (currentState) {
+            clearTimeout(currentState.timerId);
+            if (currentState.onTransitionEnd) {
+                subCollapse.removeEventListener("transitionend", currentState.onTransitionEnd);
+            }
+            nestedCollapseStates.delete(subCollapse);
+        }
+        if (!subCollapse.classList.contains("is-open")) {
+            subCollapse.classList.add("hidden");
+            chunkBox.classList.remove("is-collapsing");
+        }
+    };
+
+    const onTransitionEnd = (e) => {
+        if (e.target === subCollapse && e.propertyName === "grid-template-rows") {
+            finishClose();
+        }
+    };
+    subCollapse.addEventListener("transitionend", onTransitionEnd);
+    const timerId = setTimeout(finishClose, 340);
+    nestedCollapseStates.set(subCollapse, { timerId, onTransitionEnd });
+}
+
 // チャンク要素（展開ボタン付き・本文の核となるSVOC以外は階層ごとのグレー統一・並列要素同士は同色枠線）を生成する関数
 export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null, punctContext = null) {
     const div = document.createElement("div");
@@ -548,8 +629,17 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
       </div>
     `;
 
+        const subCollapse = document.createElement("div");
+        subCollapse.className = "sub-chunks-collapse hidden";
+        subCollapse.setAttribute("aria-hidden", "true");
+
+        const subCollapseInner = document.createElement("div");
+        subCollapseInner.className = "sub-chunks-collapse-inner";
+
         const subContainer = document.createElement("div");
-        subContainer.className = "sub-chunks-container hidden";
+        subContainer.className = "sub-chunks-container";
+        subCollapseInner.appendChild(subContainer);
+        subCollapse.appendChild(subCollapseInner);
 
         if (isAdnominal) {
             // 先行詞 + 関係詞節/接触節 または 被修飾語 + 分詞句/前置詞句 等 の構造
@@ -655,17 +745,13 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         }
 
         const toggleBtn = headerDiv.querySelector(".chunk-toggle-btn");
-        const toggleLabel = toggleBtn.querySelector(".chunk-toggle-label");
         toggleBtn.addEventListener("click", () => {
-            const isHidden = subContainer.classList.toggle("hidden");
-            if (toggleLabel) {
-                toggleLabel.textContent = isHidden ? "表示" : "閉じる";
-            }
-            toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+            const isCurrentlyOpen = subCollapse.classList.contains("is-open");
+            setNestedChunkExpanded(div, !isCurrentlyOpen, { animate: true });
         });
 
         div.appendChild(headerDiv);
-        div.appendChild(subContainer);
+        div.appendChild(subCollapse);
     } else {
         div.className = `chunk-box ${boxRoleClass}${shadeClass}${borderSuffix}`;
         applyChunkHlAttrs(div, chunk, validTokenIds, "leaf");

@@ -146,6 +146,39 @@ body.tree-fullscreen-open {
     max-height: none;
 }
 
+/* 共通の下方向展開・収納アニメーション */
+.smooth-collapse {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-bottom: 0;
+    pointer-events: none;
+    transition:
+        grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.22s ease,
+        margin-bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.smooth-collapse.is-open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.smooth-collapse-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+
+.smooth-collapse-content {
+    transform: translateY(-6px);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.smooth-collapse.is-open > .smooth-collapse-inner > .smooth-collapse-content {
+    transform: translateY(0);
+}
+
 /* タップで開閉する詳細データ（details / summary：メインカードと区別するフラット質感） */
 .collapsible-card {
     padding: 0;
@@ -184,12 +217,12 @@ body.tree-fullscreen-open {
     border-radius: var(--radius-sm);
 }
 
-details[open]>.collapsible-summary {
+details.collapsible-card.is-open > .collapsible-summary {
     border-bottom: 1px solid var(--border-light);
     background: var(--bg-subtle);
 }
 
-details[open]>.collapsible-summary::after {
+details.collapsible-card.is-open > .collapsible-summary::after {
     content: "− 閉じる";
     color: var(--text-muted);
     background: var(--bg-muted);
@@ -201,9 +234,36 @@ details[open]>.collapsible-summary::after {
     color: var(--text-primary);
 }
 
+.collapsible-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.22s ease;
+}
+
+details.collapsible-card.is-open > .collapsible-body {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.collapsible-body-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+
 .collapsible-content {
     padding: 16px 20px 20px;
     background: var(--bg-surface);
+    transform: translateY(-6px);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+details.collapsible-card.is-open > .collapsible-body .collapsible-content {
+    transform: translateY(0);
 }
 
 /* テーブル共通（トークン一覧・文法網羅チェッカー） */
@@ -556,6 +616,17 @@ details[open]>.collapsible-summary::after {
 
 .translation-sub-slash {
     display: none;
+}
+
+/* 日本語訳チャンクの等位接続・同格（案E：底辺カラーライン＋底辺ティント） */
+:is(.translation-chunk-item, .translation-chunk-group).coord-border {
+    border-bottom: 3px solid var(--coord-color);
+    background-image: linear-gradient(to top, var(--coord-tint) 0%, transparent 32px);
+}
+
+:is(.translation-chunk-item, .translation-chunk-group).appos-border {
+    border-bottom: 3px solid var(--appos-color);
+    background-image: linear-gradient(to top, var(--appos-tint) 0%, transparent 32px);
 }
 
 .translation-text {
@@ -1152,11 +1223,15 @@ details[open]>.collapsible-summary::after {
 }
 
 /* 段階表示（サイトトランスレーション／精読テスト）モード */
+.study-mode-collapse.is-open {
+    margin-bottom: 16px;
+}
+
 .study-mode-bar {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-bottom: 16px;
+    margin-bottom: 0;
     padding: 12px 14px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-base);
@@ -1455,6 +1530,7 @@ body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-stud
     padding: 8px 12px;
     background: var(--bg-subtle) !important;
     border-top-width: 1px !important;
+    border-bottom-width: 1px !important;
     border-color: var(--border-base) !important;
     color: var(--text-primary) !important;
     box-shadow: none !important;
@@ -1469,6 +1545,7 @@ body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-stud
 body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-study-revealed) .chunk-role,
 body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-study-revealed) .chunk-toggle-btn,
 body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-study-revealed) .chunk-header-actions,
+body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-study-revealed) .sub-chunks-collapse,
 body.study-mode-active[data-study-step="2"] #en-chunks > .chunk-box:not(.is-study-revealed) .sub-chunks-container {
     display: none !important;
 }
@@ -1505,11 +1582,15 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
 }
 
 /* 音声読み上げ（チャンク区切りポーズ付き）操作バー */
+.speech-player-collapse.is-open {
+    margin-bottom: 16px;
+}
+
 .speech-player-bar {
     display: flex;
     flex-direction: column;
     gap: 0;
-    margin-bottom: 16px;
+    margin-bottom: 0;
     padding: 12px 14px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-base);
@@ -2069,19 +2150,23 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
     display: none;
 }
 
+.coref-panel-collapse.is-open {
+    margin-bottom: 16px;
+}
+
+#paragraph-coref-slot .coref-panel-collapse.is-open {
+    margin-bottom: 0;
+}
+
 .coref-map-panel {
     display: flex;
     flex-direction: column;
     gap: 10px;
-    margin-bottom: 16px;
+    margin-bottom: 0;
     padding: 12px 14px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-base);
     border-radius: var(--radius-md);
-}
-
-#paragraph-coref-slot .coref-map-panel {
-    margin-bottom: 0;
 }
 
 .coref-panel-header {
@@ -2339,7 +2424,7 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
 .coref-non-referential {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     padding-top: 8px;
     border-top: 1px dashed var(--border-base);
 }
@@ -2395,6 +2480,7 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    padding-top: 8px;
 }
 
 .coref-non-ref-item {
@@ -2810,12 +2896,16 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
     color: #ffffff;
 }
 
+.paragraph-marker-legend-collapse.is-open {
+    margin-bottom: 10px;
+}
+
 .paragraph-marker-legend {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-bottom: 10px;
+    margin-bottom: 0;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--border-light);
 }
@@ -2948,6 +3038,10 @@ body.speech-pick-mode #en-tree .tree-hl-token:hover .tree-token-hit {
         animation: none;
     }
 
+    .smooth-collapse,
+    .smooth-collapse-content,
+    .collapsible-body,
+    .collapsible-content,
     .ai-correct-note-collapse,
     .ai-correct-note,
     .ai-note-toggle-chevron,
