@@ -216,7 +216,7 @@ function buildCorefTooltip(span) {
         return `${numLabel} 指示語 "${span.text}" → ${antSummary}${jaPart}`;
     }
     const jaPart = span.antecedentJa ? `（${span.antecedentJa}）` : "";
-    return `${numLabel} 先行詞 "${span.text}"${jaPart}`;
+    return `${numLabel} 指示対象 "${span.text}"${jaPart}`;
 }
 
 export function initCorefMap(options = {}) {
@@ -747,7 +747,7 @@ export function initCorefMap(options = {}) {
                 countBadgeEl.textContent = `${currentMentions.length}件の照応`;
                 countBadgeEl.classList.remove("hidden");
             } else if (outgoingAntecedentGroups.length > 0) {
-                countBadgeEl.textContent = `${outgoingAntecedentGroups.length}件の先行詞`;
+                countBadgeEl.textContent = `${outgoingAntecedentGroups.length}件の指示対象`;
                 countBadgeEl.classList.remove("hidden");
             } else {
                 countBadgeEl.textContent = "0件";
@@ -885,7 +885,7 @@ export function initCorefMap(options = {}) {
 
                 const kindSpan = document.createElement("span");
                 kindSpan.className = "coref-antecedent-kind";
-                kindSpan.textContent = "先行詞";
+                kindSpan.textContent = "指示対象";
                 antBox.appendChild(kindSpan);
 
                 if (ant.text) {
@@ -945,7 +945,7 @@ export function initCorefMap(options = {}) {
             if (listEl) listEl.classList.add("hidden");
             if (emptyEl) {
                 emptyEl.textContent = isMultiSentence
-                    ? "この文には他の語句を指す指示語・代名詞や参照される先行詞は見つかりませんでした。"
+                    ? "この文には他の語句を指す指示語・代名詞や参照される指示対象は見つかりませんでした。"
                     : "この文には照応関係のある指示語・代名詞は見つかりませんでした。";
                 emptyEl.classList.remove("hidden");
             }
