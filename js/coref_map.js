@@ -1,0 +1,1259 @@
+const COREF_COLOR_COUNT = 6;
+
+const ANTECEDENT_KIND_LABELS = {
+    phrase: "",
+    clause: "節の内容",
+    sentence: "文全体の内容",
+    implicit: "文脈から補完"
+};
+
+function normalizeSentenceText(text) {
+    return String(text || "")
+        .replace(/\u3000|\u00a0/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function normalizeForMatch(str) {
+    return String(str || "")
+        .toLowerCase()
+        .replace(/[’‘]/g, "'")
+        .replace(/[“”]/g, '"');
+}
+
+function buildCacheKey(sentences) {
+    return sentences.map(normalizeSentenceText).filter(Boolean).join("\n");
+}
+
+function getColorIndex(groupId) {
+    const num = Number(groupId);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    return (Math.floor(num) - 1) % COREF_COLOR_COUNT;
+}
+
+function alignTokensToSentence(sentenceText, tokens) {
+    if (!sentenceText || !Array.isArray(tokens) || tokens.length === 0) {
+        return [];
+    }
+
+    const normText = normalizeForMatch(sentenceText);
+    const aligned = [];
+    let cursor = 0;
+
+    tokens.forEach((tok) => {
+        if (!tok || typeof tok.text !== "string" || !tok.text) return;
+        const normTok = normalizeForMatch(tok.text);
+        if (!normTok) return;
+
+        let pos = normText.indexOf(normTok, cursor);
+        if (pos === -1 && cursor > 0) {
+            const lookBack = Math.max(0, cursor - 4);
+            pos = normText.indexOf(normTok, lookBack);
+        }
+        if (pos === -1) return;
+
+        const end = pos + normTok.length;
+        aligned.push({
+            id: tok.id,
+            text: tok.text,
+            pos: tok.pos || "",
+            lower: normTok,
+            start: pos,
+            end
+        });
+        if (end > cursor) {
+            cursor = end;
+        }
+    });
+
+    return aligned;
+}
+
+function findTokenIdsByTextFallback(alignedNonPunct, targetText, occurrence = 1) {
+    const cleaned = normalizeForMatch(targetText).trim();
+    if (!cleaned || alignedNonPunct.length === 0) return [];
+
+    const targetWords = cleaned
+        .split(/[\s]+/)
+        .map((w) => w.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, ""))
+        .filter(Boolean);
+    if (targetWords.length === 0) return [];
+
+    const normTokenWords = alignedNonPunct.map((t) =>
+        t.lower.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "")
+    );
+
+    const matches = [];
+    const limit = normTokenWords.length - targetWords.length;
+    for (let i = 0; i <= limit; i++) {
+        let ok = true;
+        for (let k = 0; k < targetWords.length; k++) {
+            if (normTokenWords[i + k] !== targetWords[k]) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            matches.push(
+                alignedNonPunct.slice(i, i + targetWords.length).map((t) => t.id)
+            );
+        }
+    }
+
+    if (matches.length === 0) return [];
+    const occ = Number.isInteger(occurrence) && occurrence >= 1 ? occurrence : 1;
+    return matches[Math.min(occ, matches.length) - 1];
+}
+
+function resolveSpanTokenIds(span, alignedTokens) {
+    const nonPunct = alignedTokens.filter((t) => t.pos !== "PUNCT");
+    if (nonPunct.length === 0) return [];
+
+    const cStart = Number(span.char_start);
+    const cEnd = Number(span.char_end);
+    if (Number.isFinite(cStart) && Number.isFinite(cEnd) && cStart >= 0 && cEnd > cStart) {
+        const overlapped = nonPunct
+            .filter((t) => t.end > cStart && t.start < cEnd)
+            .map((t) => t.id);
+        if (overlapped.length > 0) {
+            return overlapped;
+        }
+    }
+
+    return findTokenIdsByTextFallback(nonPunct, span.text, span.occurrence);
+}
+
+function compareCorefSpanPriority(a, b, focusedGroupId) {
+    if (focusedGroupId !== null) {
+        const aFocused = a.groupId === focusedGroupId ? 1 : 0;
+        const bFocused = b.groupId === focusedGroupId ? 1 : 0;
+        if (aFocused !== bFocused) return bFocused - aFocused;
+    }
+
+    const aRoleScore = a.role === "mention" ? 2 : 1;
+    const bRoleScore = b.role === "mention" ? 2 : 1;
+    if (aRoleScore !== bRoleScore) return bRoleScore - aRoleScore;
+
+    const aLen = a.length || 0;
+    const bLen = b.length || 0;
+    if (aLen !== bLen) return aLen - bLen;
+
+    return a.groupId - b.groupId;
+}
+
+function buildNonOverlappingSegments(spans, textLength, focusedGroupId) {
+    if (!Array.isArray(spans) || spans.length === 0 || textLength <= 0) {
+        return [];
+    }
+
+    const validSpans = spans
+        .map((s) => ({
+            ...s,
+            start: Math.max(0, Math.min(textLength, s.start)),
+            end: Math.max(0, Math.min(textLength, s.end))
+        }))
+        .filter((s) => s.end > s.start);
+
+    if (validSpans.length === 0) return [];
+
+    const pointSet = new Set();
+    validSpans.forEach((s) => {
+        pointSet.add(s.start);
+        pointSet.add(s.end);
+    });
+    const points = Array.from(pointSet).sort((a, b) => a - b);
+
+    const rawSegments = [];
+    for (let i = 0; i < points.length - 1; i++) {
+        const p0 = points[i];
+        const p1 = points[i + 1];
+        if (p1 <= p0) continue;
+
+        const covering = validSpans.filter((s) => s.start <= p0 && s.end >= p1);
+        if (covering.length === 0) continue;
+
+        covering.sort((a, b) => compareCorefSpanPriority(a, b, focusedGroupId));
+        rawSegments.push({
+            start: p0,
+            end: p1,
+            span: covering[0]
+        });
+    }
+
+    const merged = [];
+    rawSegments.forEach((seg) => {
+        const prev = merged[merged.length - 1];
+        if (prev && prev.end === seg.start && prev.span === seg.span) {
+            prev.end = seg.end;
+        } else {
+            merged.push(seg);
+        }
+    });
+
+    const badged = new Set();
+    merged.forEach((seg) => {
+        if (!badged.has(seg.span)) {
+            seg.showBadge = true;
+            badged.add(seg.span);
+        } else {
+            seg.showBadge = false;
+        }
+    });
+
+    return merged;
+}
+
+function buildCorefTooltip(span) {
+    const numLabel = `[${span.groupId}]`;
+    if (span.role === "mention") {
+        const antSummary = span.antecedentText
+            ? `"${span.antecedentText}"`
+            : (span.antecedentJa || "");
+        const jaPart =
+            span.antecedentText && span.antecedentJa
+                ? `（${span.antecedentJa}）`
+                : "";
+        return `${numLabel} 指示語 "${span.text}" → ${antSummary}${jaPart}`;
+    }
+    const jaPart = span.antecedentJa ? `（${span.antecedentJa}）` : "";
+    return `${numLabel} 先行詞 "${span.text}"${jaPart}`;
+}
+
+export function initCorefMap(options = {}) {
+    const toggleBtn = options.toggleBtn || document.getElementById("coref-toggle-btn");
+    const panelEl = options.panelEl || document.getElementById("coref-map-panel");
+    const countBadgeEl =
+        options.countBadgeEl || document.getElementById("coref-count-badge");
+    const modelBadgeEl =
+        options.modelBadgeEl || document.getElementById("coref-model-badge");
+    const refreshBtn =
+        options.refreshBtn || document.getElementById("coref-refresh-btn");
+    const closeBtn = options.closeBtn || document.getElementById("coref-close-btn");
+    const errorEl = options.errorEl || document.getElementById("coref-error");
+    const loadingEl = options.loadingEl || document.getElementById("coref-loading");
+    const hintEl = options.hintEl || document.getElementById("coref-hint");
+    const listEl = options.listEl || document.getElementById("coref-list");
+    const emptyEl = options.emptyEl || document.getElementById("coref-empty");
+    const nonRefEl =
+        options.nonRefEl || document.getElementById("coref-non-referential");
+
+    const apiBaseUrl = String(options.apiBaseUrl || "").replace(/\/+$/, "");
+    const getAuthToken =
+        typeof options.getAuthToken === "function" ? options.getAuthToken : () => "";
+    const onAuthError =
+        typeof options.onAuthError === "function" ? options.onAuthError : () => { };
+    const onServerOnline =
+        typeof options.onServerOnline === "function" ? options.onServerOnline : () => { };
+    const onPanelOpenChange =
+        typeof options.onPanelOpenChange === "function"
+            ? options.onPanelOpenChange
+            : () => { };
+    const onJumpToSentence =
+        typeof options.onJumpToSentence === "function"
+            ? options.onJumpToSentence
+            : () => { };
+    const getChunksContainer =
+        typeof options.getChunksContainer === "function"
+            ? options.getChunksContainer
+            : () => document.getElementById("en-chunks");
+    const getPreviewContainer =
+        typeof options.getPreviewContainer === "function"
+            ? options.getPreviewContainer
+            : () => document.getElementById("paragraph-preview-content");
+    const canHighlightChunks =
+        typeof options.canHighlightChunks === "function"
+            ? options.canHighlightChunks
+            : () => true;
+
+    const corefCache = new Map();
+
+    let currentSentences = [];
+    let currentCacheKey = "";
+    let currentSentenceIndex = 0;
+    let currentTokens = [];
+    let currentData = null;
+
+    let isPanelOpen = false;
+    let isLoading = false;
+    let focusedGroupId = null;
+    let abortController = null;
+
+    function abortActiveRequest() {
+        if (abortController) {
+            abortController.abort();
+            abortController = null;
+        }
+        isLoading = false;
+    }
+
+    function showError(message) {
+        if (!errorEl) return;
+        errorEl.textContent = message;
+        errorEl.classList.remove("hidden");
+    }
+
+    function clearError() {
+        if (!errorEl) return;
+        errorEl.textContent = "";
+        errorEl.classList.add("hidden");
+    }
+
+    function setLoadingVisible(visible) {
+        isLoading = Boolean(visible);
+        if (loadingEl) {
+            loadingEl.classList.toggle("hidden", !isLoading);
+        }
+        if (refreshBtn) {
+            refreshBtn.disabled = isLoading || currentSentences.length === 0;
+        }
+    }
+
+    function clearChunkHighlights() {
+        const chunksContainer = getChunksContainer();
+        if (!chunksContainer) return;
+        chunksContainer.classList.remove("has-coref-focus");
+        chunksContainer.querySelectorAll(".coref-token").forEach((el) => {
+            el.classList.remove(
+                "coref-token",
+                "is-coref-mention",
+                "is-coref-antecedent",
+                "is-coref-focused"
+            );
+            for (let i = 0; i < COREF_COLOR_COUNT; i++) {
+                el.classList.remove(`coref-color-${i}`);
+            }
+            delete el.dataset.corefGroupId;
+            delete el.dataset.corefRole;
+            delete el.dataset.corefBadge;
+            el.removeAttribute("title");
+        });
+    }
+
+    function clearPreviewHighlights() {
+        const previewContainer = getPreviewContainer();
+        if (!previewContainer) return;
+        previewContainer.classList.remove("has-coref-focus");
+
+        const modifiedParents = new Set();
+        previewContainer.querySelectorAll(".coref-preview-span").forEach((span) => {
+            const parent = span.parentNode;
+            if (!parent) return;
+            while (span.firstChild) {
+                parent.insertBefore(span.firstChild, span);
+            }
+            parent.removeChild(span);
+            modifiedParents.add(parent);
+        });
+        modifiedParents.forEach((parent) => {
+            if (typeof parent.normalize === "function") {
+                parent.normalize();
+            }
+        });
+    }
+
+    function clearAllHighlights() {
+        clearChunkHighlights();
+        clearPreviewHighlights();
+    }
+
+    function collectSpansForSentence(sentenceIndex) {
+        if (!currentData || !Array.isArray(currentData.groups)) return [];
+        const spans = [];
+
+        currentData.groups.forEach((group) => {
+            const groupId = group.group_id;
+            const colorIndex = getColorIndex(groupId);
+            const ant = group.antecedent || {};
+            const antText = ant.text || "";
+            const antJa = ant.japanese || "";
+
+            if (
+                ant.sentence_index === sentenceIndex &&
+                ant.kind !== "implicit" &&
+                antText &&
+                Number.isFinite(Number(ant.char_start)) &&
+                Number.isFinite(Number(ant.char_end)) &&
+                ant.char_start >= 0 &&
+                ant.char_end > ant.char_start
+            ) {
+                spans.push({
+                    groupId,
+                    colorIndex,
+                    role: "antecedent",
+                    text: antText,
+                    occurrence: ant.occurrence || 1,
+                    char_start: ant.char_start,
+                    char_end: ant.char_end,
+                    start: ant.char_start,
+                    end: ant.char_end,
+                    length: ant.char_end - ant.char_start,
+                    antecedentText: antText,
+                    antecedentJa: antJa
+                });
+            }
+
+            const mentions = Array.isArray(group.mentions) ? group.mentions : [];
+            mentions.forEach((m) => {
+                if (m.sentence_index !== sentenceIndex) return;
+                if (
+                    !m.text ||
+                    !Number.isFinite(Number(m.char_start)) ||
+                    !Number.isFinite(Number(m.char_end)) ||
+                    m.char_start < 0 ||
+                    m.char_end <= m.char_start
+                ) {
+                    return;
+                }
+                spans.push({
+                    groupId,
+                    colorIndex,
+                    role: "mention",
+                    text: m.text,
+                    occurrence: m.occurrence || 1,
+                    char_start: m.char_start,
+                    char_end: m.char_end,
+                    start: m.char_start,
+                    end: m.char_end,
+                    length: m.char_end - m.char_start,
+                    antecedentText: antText,
+                    antecedentJa: antJa
+                });
+            });
+        });
+
+        return spans;
+    }
+
+    function applyChunkHighlights() {
+        clearChunkHighlights();
+        if (!isPanelOpen || !currentData || !canHighlightChunks()) return;
+
+        const chunksContainer = getChunksContainer();
+        if (!chunksContainer) return;
+
+        const sentenceText = currentSentences[currentSentenceIndex] || "";
+        const spans = collectSpansForSentence(currentSentenceIndex);
+        if (spans.length === 0) return;
+
+        const alignedTokens = alignTokensToSentence(sentenceText, currentTokens);
+        if (alignedTokens.length === 0) return;
+
+        const tokenCandidates = new Map();
+        spans.forEach((span) => {
+            const tokenIds = resolveSpanTokenIds(span, alignedTokens);
+            if (tokenIds.length === 0) return;
+            const entry = {
+                ...span,
+                tokenIds,
+                length: tokenIds.length
+            };
+            tokenIds.forEach((tid) => {
+                if (!tokenCandidates.has(tid)) {
+                    tokenCandidates.set(tid, []);
+                }
+                tokenCandidates.get(tid).push(entry);
+            });
+        });
+
+        if (tokenCandidates.size === 0) return;
+
+        const tokenWinner = new Map();
+        const firstWonTokenBySpan = new Map();
+
+        const sortedTokenIds = Array.from(tokenCandidates.keys()).sort((a, b) => a - b);
+        sortedTokenIds.forEach((tid) => {
+            const list = tokenCandidates.get(tid);
+            list.sort((a, b) => compareCorefSpanPriority(a, b, focusedGroupId));
+            const winner = list[0];
+            tokenWinner.set(tid, winner);
+            if (!firstWonTokenBySpan.has(winner)) {
+                firstWonTokenBySpan.set(winner, tid);
+            }
+        });
+
+        chunksContainer.classList.toggle("has-coref-focus", focusedGroupId !== null);
+
+        chunksContainer.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
+            const tid = Number(el.dataset.tokenId);
+            const winner = tokenWinner.get(tid);
+            if (!winner) return;
+
+            el.classList.add(
+                "coref-token",
+                `coref-color-${winner.colorIndex}`,
+                winner.role === "mention" ? "is-coref-mention" : "is-coref-antecedent"
+            );
+            if (focusedGroupId !== null && winner.groupId === focusedGroupId) {
+                el.classList.add("is-coref-focused");
+            }
+            el.dataset.corefGroupId = String(winner.groupId);
+            el.dataset.corefRole = winner.role;
+            if (firstWonTokenBySpan.get(winner) === tid) {
+                el.dataset.corefBadge = String(winner.groupId);
+            }
+            el.title = buildCorefTooltip(winner);
+        });
+    }
+
+    function wrapSentenceElementWithCorefSegments(sentSpanEl, sentenceText, segments) {
+        if (!sentSpanEl || !Array.isArray(segments) || segments.length === 0) return;
+
+        const textNodes = [];
+        const walker = document.createTreeWalker(
+            sentSpanEl,
+            NodeFilter.SHOW_TEXT,
+            {
+                acceptNode: (node) => {
+                    if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+                    const parentEl = node.parentElement;
+                    if (parentEl && parentEl.closest(".paragraph-preview-num")) {
+                        return NodeFilter.FILTER_REJECT;
+                    }
+                    return NodeFilter.FILTER_ACCEPT;
+                }
+            }
+        );
+
+        let cursor = 0;
+        let currNode = walker.nextNode();
+        while (currNode) {
+            const len = currNode.nodeValue.length;
+            textNodes.push({
+                node: currNode,
+                start: cursor,
+                end: cursor + len
+            });
+            cursor += len;
+            currNode = walker.nextNode();
+        }
+
+        if (textNodes.length === 0 || cursor !== sentenceText.length) {
+            return;
+        }
+
+        const badgedSegs = new Set();
+
+        textNodes.forEach(({ node, start: nodeStart, end: nodeEnd }) => {
+            const overlapping = segments.filter(
+                (seg) => seg.end > nodeStart && seg.start < nodeEnd
+            );
+            if (overlapping.length === 0) return;
+
+            const frag = document.createDocumentFragment();
+            let localPos = nodeStart;
+            const textVal = node.nodeValue;
+
+            overlapping.forEach((seg) => {
+                const sliceStart = Math.max(nodeStart, seg.start);
+                const sliceEnd = Math.min(nodeEnd, seg.end);
+                if (sliceStart > localPos) {
+                    frag.appendChild(
+                        document.createTextNode(
+                            textVal.slice(localPos - nodeStart, sliceStart - nodeStart)
+                        )
+                    );
+                }
+
+                const wrapEl = document.createElement("span");
+                const spanInfo = seg.span;
+                wrapEl.className = [
+                    "coref-preview-span",
+                    `coref-color-${spanInfo.colorIndex}`,
+                    spanInfo.role === "mention" ? "is-coref-mention" : "is-coref-antecedent",
+                    focusedGroupId !== null && spanInfo.groupId === focusedGroupId
+                        ? "is-coref-focused"
+                        : ""
+                ]
+                    .filter(Boolean)
+                    .join(" ");
+                wrapEl.dataset.corefGroupId = String(spanInfo.groupId);
+                wrapEl.dataset.corefRole = spanInfo.role;
+                if (seg.showBadge && !badgedSegs.has(seg)) {
+                    wrapEl.dataset.corefBadge = String(spanInfo.groupId);
+                    badgedSegs.add(seg);
+                }
+                wrapEl.title = buildCorefTooltip(spanInfo);
+                wrapEl.textContent = textVal.slice(
+                    sliceStart - nodeStart,
+                    sliceEnd - nodeStart
+                );
+                frag.appendChild(wrapEl);
+                localPos = sliceEnd;
+            });
+
+            if (localPos < nodeEnd) {
+                frag.appendChild(
+                    document.createTextNode(textVal.slice(localPos - nodeStart))
+                );
+            }
+
+            if (node.parentNode) {
+                node.parentNode.replaceChild(frag, node);
+            }
+        });
+    }
+
+    function applyPreviewHighlights() {
+        clearPreviewHighlights();
+        if (!isPanelOpen || !currentData || currentSentences.length < 2) return;
+
+        const previewContainer = getPreviewContainer();
+        if (!previewContainer) return;
+
+        previewContainer.classList.toggle("has-coref-focus", focusedGroupId !== null);
+
+        previewContainer
+            .querySelectorAll(".paragraph-preview-sentence[data-index]")
+            .forEach((sentSpanEl) => {
+                const sIdx = Number(sentSpanEl.dataset.index);
+                if (!Number.isInteger(sIdx) || sIdx < 0 || sIdx >= currentSentences.length) {
+                    return;
+                }
+                const sentenceText = currentSentences[sIdx] || "";
+                const spans = collectSpansForSentence(sIdx);
+                if (spans.length === 0) return;
+
+                const segments = buildNonOverlappingSegments(
+                    spans,
+                    sentenceText.length,
+                    focusedGroupId
+                );
+                wrapSentenceElementWithCorefSegments(sentSpanEl, sentenceText, segments);
+            });
+    }
+
+    function syncFocusClassesInPanel() {
+        if (!listEl) return;
+        listEl.classList.toggle("has-coref-focus", focusedGroupId !== null);
+        listEl.querySelectorAll(".coref-item[data-coref-group-id]").forEach((li) => {
+            const gid = Number(li.dataset.corefGroupId);
+            const isFocused = focusedGroupId !== null && gid === focusedGroupId;
+            li.classList.toggle("is-coref-focused", isFocused);
+            li.setAttribute("aria-pressed", String(isFocused));
+        });
+    }
+
+    function setFocusedGroup(groupId, options = {}) {
+        const nextId =
+            Number.isInteger(Number(groupId)) && Number(groupId) > 0
+                ? Number(groupId)
+                : null;
+        if (options.toggle && focusedGroupId === nextId) {
+            focusedGroupId = null;
+        } else {
+            focusedGroupId = nextId;
+        }
+        syncFocusClassesInPanel();
+        applyChunkHighlights();
+        applyPreviewHighlights();
+
+        if (options.scrollPanelItem && focusedGroupId !== null && listEl) {
+            const targetLi = listEl.querySelector(
+                `.coref-item[data-coref-group-id="${focusedGroupId}"]`
+            );
+            if (targetLi && typeof targetLi.scrollIntoView === "function") {
+                targetLi.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+        }
+    }
+
+    function createSentenceJumpButton(targetSentIndex, labelText, groupId) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "coref-sent-link-btn";
+        btn.textContent = labelText;
+        btn.title = `${targetSentIndex + 1}文目へ切り替えて該当箇所を確認`;
+        btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            focusedGroupId = groupId;
+            onJumpToSentence(targetSentIndex, { groupId });
+        });
+        return btn;
+    }
+
+    function renderPanelBody() {
+        if (!panelEl) return;
+
+        if (!currentData) {
+            if (countBadgeEl) countBadgeEl.classList.add("hidden");
+            if (modelBadgeEl) modelBadgeEl.classList.add("hidden");
+            if (hintEl) hintEl.classList.add("hidden");
+            if (listEl) {
+                listEl.innerHTML = "";
+                listEl.classList.add("hidden");
+            }
+            if (emptyEl) emptyEl.classList.add("hidden");
+            if (nonRefEl) {
+                nonRefEl.innerHTML = "";
+                nonRefEl.classList.add("hidden");
+            }
+            return;
+        }
+
+        const groups = Array.isArray(currentData.groups) ? currentData.groups : [];
+        const nonRefs = Array.isArray(currentData.non_referential)
+            ? currentData.non_referential.filter(
+                (item) => item.sentence_index === currentSentenceIndex
+            )
+            : [];
+        const isMultiSentence = currentSentences.length >= 2;
+
+        if (modelBadgeEl) {
+            const modelName =
+                typeof currentData.model === "string" ? currentData.model.trim() : "";
+            if (modelName) {
+                modelBadgeEl.textContent = modelName;
+                modelBadgeEl.classList.remove("hidden");
+            } else {
+                modelBadgeEl.textContent = "";
+                modelBadgeEl.classList.add("hidden");
+            }
+        }
+
+        const currentMentions = [];
+        const outgoingAntecedentGroups = [];
+
+        groups.forEach((group) => {
+            const mentions = Array.isArray(group.mentions) ? group.mentions : [];
+            const inCurrent = mentions.filter(
+                (m) => m.sentence_index === currentSentenceIndex
+            );
+            if (inCurrent.length > 0) {
+                inCurrent.forEach((m) => {
+                    currentMentions.push({ group, mention: m });
+                });
+            } else if (
+                group.antecedent &&
+                group.antecedent.sentence_index === currentSentenceIndex
+            ) {
+                outgoingAntecedentGroups.push(group);
+            }
+        });
+
+        currentMentions.sort(
+            (a, b) => (a.mention.char_start || 0) - (b.mention.char_start || 0)
+        );
+
+        const visibleGroupIds = new Set([
+            ...currentMentions.map((item) => item.group.group_id),
+            ...outgoingAntecedentGroups.map((grp) => grp.group_id)
+        ]);
+        if (focusedGroupId !== null && !visibleGroupIds.has(focusedGroupId)) {
+            focusedGroupId = null;
+        }
+
+        if (countBadgeEl) {
+            if (currentMentions.length > 0) {
+                countBadgeEl.textContent = `${currentMentions.length}件の照応`;
+                countBadgeEl.classList.remove("hidden");
+            } else if (outgoingAntecedentGroups.length > 0) {
+                countBadgeEl.textContent = `${outgoingAntecedentGroups.length}件の先行詞`;
+                countBadgeEl.classList.remove("hidden");
+            } else {
+                countBadgeEl.textContent = "0件";
+                countBadgeEl.classList.remove("hidden");
+            }
+        }
+
+        if (listEl) {
+            listEl.innerHTML = "";
+        }
+
+        const hasListItems =
+            currentMentions.length > 0 || outgoingAntecedentGroups.length > 0;
+
+        if (hintEl) {
+            hintEl.classList.toggle("hidden", !hasListItems);
+        }
+
+        if (hasListItems && listEl) {
+            if (emptyEl) emptyEl.classList.add("hidden");
+
+            currentMentions.forEach(({ group, mention }) => {
+                const groupId = group.group_id;
+                const colorIdx = getColorIndex(groupId);
+                const ant = group.antecedent || {};
+
+                const li = document.createElement("li");
+                li.className = `coref-item coref-color-${colorIdx}`;
+                li.dataset.corefGroupId = String(groupId);
+                li.setAttribute("role", "button");
+                li.setAttribute("tabindex", "0");
+                li.setAttribute("aria-pressed", String(focusedGroupId === groupId));
+
+                const mainRow = document.createElement("div");
+                mainRow.className = "coref-item-main";
+
+                const badge = document.createElement("span");
+                badge.className = "coref-group-badge";
+                badge.textContent = String(groupId);
+                mainRow.appendChild(badge);
+
+                const mentionPill = document.createElement("span");
+                mentionPill.className = "coref-mention-pill";
+                mentionPill.textContent = mention.text;
+                mainRow.appendChild(mentionPill);
+
+                const arrow = document.createElement("span");
+                arrow.className = "coref-arrow";
+                arrow.setAttribute("aria-hidden", "true");
+                arrow.textContent = "→";
+                mainRow.appendChild(arrow);
+
+                const antBox = document.createElement("div");
+                antBox.className = "coref-antecedent-box";
+
+                if (isMultiSentence && ant.sentence_index !== currentSentenceIndex) {
+                    antBox.appendChild(
+                        createSentenceJumpButton(
+                            ant.sentence_index,
+                            `${ant.sentence_index + 1}文目`,
+                            groupId
+                        )
+                    );
+                }
+
+                const kindLabel = ANTECEDENT_KIND_LABELS[ant.kind] || "";
+                if (kindLabel) {
+                    const kindSpan = document.createElement("span");
+                    kindSpan.className = "coref-antecedent-kind";
+                    kindSpan.textContent = kindLabel;
+                    antBox.appendChild(kindSpan);
+                }
+
+                if (ant.text) {
+                    const antTextSpan = document.createElement("span");
+                    antTextSpan.className = "coref-antecedent-text";
+                    antTextSpan.textContent = ant.text;
+                    antBox.appendChild(antTextSpan);
+                }
+
+                if (ant.japanese) {
+                    const jaSpan = document.createElement("span");
+                    jaSpan.className = "coref-antecedent-ja";
+                    jaSpan.textContent = ant.text ? `（${ant.japanese}）` : ant.japanese;
+                    antBox.appendChild(jaSpan);
+                }
+
+                mainRow.appendChild(antBox);
+                li.appendChild(mainRow);
+
+                if (mention.explanation) {
+                    const expP = document.createElement("p");
+                    expP.className = "coref-item-explanation";
+                    expP.textContent = mention.explanation;
+                    li.appendChild(expP);
+                }
+
+                const handleSelect = () => {
+                    setFocusedGroup(groupId, { toggle: true });
+                };
+                li.addEventListener("click", handleSelect);
+                li.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelect();
+                    }
+                });
+
+                listEl.appendChild(li);
+            });
+
+            outgoingAntecedentGroups.forEach((group) => {
+                const groupId = group.group_id;
+                const colorIdx = getColorIndex(groupId);
+                const ant = group.antecedent || {};
+                const mentions = Array.isArray(group.mentions) ? group.mentions : [];
+
+                const li = document.createElement("li");
+                li.className = `coref-item coref-color-${colorIdx}`;
+                li.dataset.corefGroupId = String(groupId);
+                li.setAttribute("role", "button");
+                li.setAttribute("tabindex", "0");
+                li.setAttribute("aria-pressed", String(focusedGroupId === groupId));
+
+                const mainRow = document.createElement("div");
+                mainRow.className = "coref-item-main";
+
+                const badge = document.createElement("span");
+                badge.className = "coref-group-badge";
+                badge.textContent = String(groupId);
+                mainRow.appendChild(badge);
+
+                const antBox = document.createElement("div");
+                antBox.className = "coref-antecedent-box";
+
+                const kindSpan = document.createElement("span");
+                kindSpan.className = "coref-antecedent-kind";
+                kindSpan.textContent = "先行詞";
+                antBox.appendChild(kindSpan);
+
+                if (ant.text) {
+                    const antTextSpan = document.createElement("span");
+                    antTextSpan.className = "coref-antecedent-text";
+                    antTextSpan.textContent = ant.text;
+                    antBox.appendChild(antTextSpan);
+                }
+
+                if (ant.japanese) {
+                    const jaSpan = document.createElement("span");
+                    jaSpan.className = "coref-antecedent-ja";
+                    jaSpan.textContent = ant.text ? `（${ant.japanese}）` : ant.japanese;
+                    antBox.appendChild(jaSpan);
+                }
+
+                const arrow = document.createElement("span");
+                arrow.className = "coref-arrow";
+                arrow.setAttribute("aria-hidden", "true");
+                arrow.textContent = "←";
+                antBox.appendChild(arrow);
+
+                const seenRefTargets = new Set();
+                mentions.forEach((m) => {
+                    const key = `${m.sentence_index}:${m.text}`;
+                    if (seenRefTargets.has(key)) return;
+                    seenRefTargets.add(key);
+                    antBox.appendChild(
+                        createSentenceJumpButton(
+                            m.sentence_index,
+                            `${m.sentence_index + 1}文目の "${m.text}"`,
+                            groupId
+                        )
+                    );
+                });
+
+                mainRow.appendChild(antBox);
+                li.appendChild(mainRow);
+
+                const handleSelect = () => {
+                    setFocusedGroup(groupId, { toggle: true });
+                };
+                li.addEventListener("click", handleSelect);
+                li.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleSelect();
+                    }
+                });
+
+                listEl.appendChild(li);
+            });
+
+            listEl.classList.remove("hidden");
+            syncFocusClassesInPanel();
+        } else {
+            if (listEl) listEl.classList.add("hidden");
+            if (emptyEl) {
+                emptyEl.textContent = isMultiSentence
+                    ? "この文には他の語句を指す指示語・代名詞や参照される先行詞は見つかりませんでした。"
+                    : "この文には照応関係のある指示語・代名詞は見つかりませんでした。";
+                emptyEl.classList.remove("hidden");
+            }
+        }
+
+        if (nonRefEl) {
+            nonRefEl.innerHTML = "";
+            if (nonRefs.length > 0) {
+                const titleDiv = document.createElement("div");
+                titleDiv.className = "coref-non-ref-title";
+                titleDiv.textContent = "照応対象外（形式主語・強調構文・存在構文など）";
+                nonRefEl.appendChild(titleDiv);
+
+                const wrapDiv = document.createElement("div");
+                wrapDiv.className = "coref-non-ref-list";
+                nonRefs.forEach((item) => {
+                    const chip = document.createElement("span");
+                    chip.className = "coref-non-ref-item";
+
+                    const wordSpan = document.createElement("span");
+                    wordSpan.className = "coref-non-ref-word";
+                    wordSpan.textContent = item.text;
+
+                    const reasonSpan = document.createElement("span");
+                    reasonSpan.className = "coref-non-ref-reason";
+                    reasonSpan.textContent = item.reason;
+
+                    chip.appendChild(wordSpan);
+                    chip.appendChild(reasonSpan);
+                    wrapDiv.appendChild(chip);
+                });
+                nonRefEl.appendChild(wrapDiv);
+                nonRefEl.classList.remove("hidden");
+            } else {
+                nonRefEl.classList.add("hidden");
+            }
+        }
+    }
+
+    function syncToggleButtonUi() {
+        if (!toggleBtn) return;
+        toggleBtn.classList.toggle("is-active", isPanelOpen);
+        toggleBtn.setAttribute("aria-pressed", String(isPanelOpen));
+    }
+
+    async function fetchCoreference({ forceRefresh = false } = {}) {
+        if (currentSentences.length === 0) return;
+
+        const cacheKey = currentCacheKey;
+        if (!forceRefresh && corefCache.has(cacheKey)) {
+            currentData = corefCache.get(cacheKey);
+            clearError();
+            setLoadingVisible(false);
+            renderPanelBody();
+            applyChunkHighlights();
+            applyPreviewHighlights();
+            return;
+        }
+
+        const token = getAuthToken();
+        if (!token) {
+            onAuthError();
+            return;
+        }
+
+        abortActiveRequest();
+        const controller = new AbortController();
+        abortController = controller;
+
+        clearError();
+        if (forceRefresh) {
+            currentData = null;
+            focusedGroupId = null;
+            clearAllHighlights();
+            renderPanelBody();
+        }
+        setLoadingVisible(true);
+
+        try {
+            const response = await fetch(`${apiBaseUrl}/analyze/english/coreference`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({ sentences: currentSentences }),
+                signal: controller.signal
+            });
+
+            if (response.status === 401 || response.status === 403) {
+                onAuthError();
+                throw new Error("パスワードが正しくありません。再度入力してください。");
+            }
+
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || `指示語照応の解析に失敗しました (Status: ${response.status})`
+                );
+            }
+
+            onServerOnline();
+
+            if (currentCacheKey !== cacheKey) {
+                return;
+            }
+
+            corefCache.set(cacheKey, data);
+            currentData = data;
+            abortController = null;
+            setLoadingVisible(false);
+
+            if (isPanelOpen) {
+                renderPanelBody();
+                applyChunkHighlights();
+                applyPreviewHighlights();
+            }
+        } catch (err) {
+            if (err && err.name === "AbortError") {
+                return;
+            }
+            if (currentCacheKey === cacheKey) {
+                showError(
+                    err.message ||
+                    "指示語照応の解析に失敗しました。通信状況を確認して再度お試しください。"
+                );
+            }
+        } finally {
+            if (abortController === controller) {
+                abortController = null;
+                setLoadingVisible(false);
+            }
+        }
+    }
+
+    function setPanelOpen(open, options = {}) {
+        const nextOpen = Boolean(open);
+        const silent = Boolean(options && options.silent);
+
+        if (nextOpen && currentSentences.length === 0) {
+            return;
+        }
+
+        if (nextOpen) {
+            const wasOpen = isPanelOpen;
+            isPanelOpen = true;
+            if (panelEl) panelEl.classList.remove("hidden");
+            syncToggleButtonUi();
+            if (!wasOpen && !silent) {
+                onPanelOpenChange(true);
+            }
+            fetchCoreference({ forceRefresh: Boolean(options && options.forceRefresh) });
+        } else {
+            const wasOpen = isPanelOpen;
+            abortActiveRequest();
+            setLoadingVisible(false);
+            isPanelOpen = false;
+            focusedGroupId = null;
+            if (panelEl) panelEl.classList.add("hidden");
+            syncToggleButtonUi();
+            clearAllHighlights();
+            if (wasOpen && !silent) {
+                onPanelOpenChange(false);
+            }
+        }
+    }
+
+    function setContext({ sentences = [], sentenceIndex = 0, tokens = [] } = {}) {
+        const cleaned = Array.isArray(sentences)
+            ? sentences.map(normalizeSentenceText).filter(Boolean)
+            : [];
+        const nextKey = buildCacheKey(cleaned);
+        const nextIndex =
+            cleaned.length > 0
+                ? Math.min(Math.max(0, Number(sentenceIndex) || 0), cleaned.length - 1)
+                : 0;
+        const isSamePassage = nextKey && nextKey === currentCacheKey;
+
+        if (!isSamePassage) {
+            abortActiveRequest();
+            currentSentences = cleaned;
+            currentCacheKey = nextKey;
+            currentSentenceIndex = nextIndex;
+            currentTokens = Array.isArray(tokens) ? tokens : [];
+            currentData = nextKey && corefCache.has(nextKey) ? corefCache.get(nextKey) : null;
+            focusedGroupId = null;
+            clearError();
+            setLoadingVisible(false);
+
+            if (isPanelOpen) {
+                setPanelOpen(false, { silent: true });
+            } else {
+                clearAllHighlights();
+                renderPanelBody();
+            }
+            return;
+        }
+
+        currentSentenceIndex = nextIndex;
+        currentTokens = Array.isArray(tokens) ? tokens : [];
+
+        if (isPanelOpen) {
+            if (currentData) {
+                renderPanelBody();
+                applyChunkHighlights();
+                applyPreviewHighlights();
+            } else if (!isLoading) {
+                fetchCoreference();
+            }
+        }
+    }
+
+    function reset() {
+        abortActiveRequest();
+        currentSentences = [];
+        currentCacheKey = "";
+        currentSentenceIndex = 0;
+        currentTokens = [];
+        currentData = null;
+        focusedGroupId = null;
+        clearError();
+        setLoadingVisible(false);
+        isPanelOpen = false;
+        if (panelEl) panelEl.classList.add("hidden");
+        syncToggleButtonUi();
+        clearAllHighlights();
+        renderPanelBody();
+    }
+
+    function syncHighlights() {
+        if (!isPanelOpen || !currentData) {
+            clearAllHighlights();
+            return;
+        }
+        applyChunkHighlights();
+        applyPreviewHighlights();
+    }
+
+    function handleChunkClick(event) {
+        if (!isPanelOpen || !currentData || !canHighlightChunks()) return false;
+        const target = event.target.closest(".coref-token[data-coref-group-id]");
+        const chunksContainer = getChunksContainer();
+        if (!target || !chunksContainer || !chunksContainer.contains(target)) {
+            return false;
+        }
+        const gid = Number(target.dataset.corefGroupId);
+        if (!Number.isInteger(gid) || gid <= 0) return false;
+        setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+        return true;
+    }
+
+    function handlePreviewClick(event) {
+        if (!isPanelOpen || !currentData) return false;
+        const target = event.target.closest(".coref-preview-span[data-coref-group-id]");
+        const previewContainer = getPreviewContainer();
+        if (!target || !previewContainer || !previewContainer.contains(target)) {
+            return false;
+        }
+        const gid = Number(target.dataset.corefGroupId);
+        if (!Number.isInteger(gid) || gid <= 0) return false;
+
+        const sentSpan = target.closest(".paragraph-preview-sentence[data-index]");
+        const targetSentIdx = sentSpan ? Number(sentSpan.dataset.index) : currentSentenceIndex;
+        if (
+            Number.isInteger(targetSentIdx) &&
+            targetSentIdx >= 0 &&
+            targetSentIdx !== currentSentenceIndex
+        ) {
+            focusedGroupId = gid;
+            onJumpToSentence(targetSentIdx, { groupId: gid });
+            return true;
+        }
+
+        setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+        return true;
+    }
+
+    if (toggleBtn) {
+        toggleBtn.addEventListener("click", () => {
+            if (toggleBtn.disabled) return;
+            setPanelOpen(!isPanelOpen);
+        });
+    }
+
+    if (refreshBtn) {
+        refreshBtn.addEventListener("click", () => {
+            if (isLoading || currentSentences.length === 0) return;
+            fetchCoreference({ forceRefresh: true });
+        });
+    }
+
+    if (closeBtn) {
+        closeBtn.addEventListener("click", () => {
+            setPanelOpen(false);
+        });
+    }
+
+    syncToggleButtonUi();
+
+    return {
+        setContext,
+        setPanelOpen,
+        isPanelOpen: () => isPanelOpen,
+        hasFocus: () => focusedGroupId !== null,
+        clearFocus: () => setFocusedGroup(null),
+        syncHighlights,
+        handleChunkClick,
+        handlePreviewClick,
+        reset
+    };
+}
