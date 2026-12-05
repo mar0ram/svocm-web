@@ -35,6 +35,7 @@ import {
   findDiscourseMarkers,
   appendHighlightedSentenceNodes
 } from "./js/discourse_markers.js";
+import { initCorefMap } from "./js/coref_map.js";
 
 // ★ここにRenderで発行されたURLを設定してください（末尾の / は不要）
 const API_BASE_URL = "https://svocm-api.onrender.com";
@@ -114,6 +115,7 @@ const speechLoopCb = document.getElementById("speech-loop-cb");
 const speechStatusText = document.getElementById("speech-status-text");
 const speechSettingsToggleBtn = document.getElementById("speech-settings-toggle-btn");
 const speechSettingsCollapse = document.getElementById("speech-settings-collapse");
+const corefToggleBtn = document.getElementById("coref-toggle-btn");
 
 let currentTreeZoom = 1.0;
 let baseTreeWidth = 520;
@@ -128,6 +130,7 @@ let isSpeechPanelOpen = false;
 let isSpeechPlaybackActive = false;
 let pendingStudyModeStartAfterAnalyze = false;
 let exampleBook = null;
+let corefMap = null;
 
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
@@ -327,6 +330,9 @@ if (clearBtn) {
       speechPlayer.setMode("chunk", { silent: true });
       speechPlayer.setPanelOpen(false, { silent: true });
     }
+    if (corefMap) {
+      corefMap.reset();
+    }
     isSpeechPanelOpen = false;
     isSpeechPlaybackActive = false;
     setSpeechSettingsOpen(false);
@@ -339,6 +345,7 @@ if (clearBtn) {
     currentRenderedGrammarCheck = [];
     currentRenderedTokens = [];
     syncPatternBadgeDisplay();
+    syncCorefToggleAvailability();
     if (exampleBook) exampleBook.syncCurrentEntry();
     inputText.value = "";
     errorBox.classList.add("hidden");
@@ -723,8 +730,12 @@ document.addEventListener("keydown", (e) => {
       setTreeFullscreen(false);
     } else if (speechPlayer && speechPlayer.isPickMode()) {
       speechPlayer.setPickMode(false);
+    } else if (corefMap && corefMap.hasFocus()) {
+      corefMap.clearFocus();
     } else if (activeHighlightIds.length > 0) {
       clearCrossHighlight();
+    } else if (corefMap && corefMap.isPanelOpen()) {
+      corefMap.setPanelOpen(false);
     } else if (isStudyModeActive) {
       setStudyMode(false);
     }
@@ -1053,12 +1064,17 @@ function setStudyStep(nextStep, options = {}) {
 
   if (clamped < 3) {
     clearCrossHighlight();
+    if (corefMap && corefMap.isPanelOpen()) {
+      corefMap.setPanelOpen(false, { silent: true });
+    }
   }
   if (clamped !== 2) {
     clearStudyRevealedChunks();
   }
 
   syncStudyStepUi(animate);
+  syncCorefToggleAvailability();
+  if (corefMap) corefMap.syncHighlights();
   applySpeechHighlight(activeSpeechChunk);
   applySpeechWordProgress(activeSpeechWordProgress);
   applySpeechStartAnchor(activeSpeechStartTokenId);
@@ -1101,6 +1117,9 @@ function setStudyMode(active, options = {}) {
     if (speechPlayer) {
       speechPlayer.setPanelOpen(false, { silent: true });
     }
+    if (corefMap && corefMap.isPanelOpen()) {
+      corefMap.setPanelOpen(false, { silent: true });
+    }
     isSpeechPanelOpen = false;
     setSpeechSettingsOpen(false);
     setTreeFullscreen(false);
@@ -1123,6 +1142,8 @@ function setStudyMode(active, options = {}) {
 
     syncStudyStepUi(false);
     syncAiCorrectButtonAvailability();
+    syncCorefToggleAvailability();
+    if (corefMap) corefMap.syncHighlights();
     applySpeechHighlight(activeSpeechChunk);
     applySpeechWordProgress(activeSpeechWordProgress);
     applySpeechStartAnchor(activeSpeechStartTokenId);
@@ -1144,6 +1165,8 @@ function setStudyMode(active, options = {}) {
     }
     clearStudyRevealedChunks();
     syncAiCorrectButtonAvailability();
+    syncCorefToggleAvailability();
+    if (corefMap) corefMap.syncHighlights();
 
     if (
       wasStudyActive &&
@@ -1615,6 +1638,9 @@ speechPlayer = initSpeechPlayer({
       if (isStudyModeActive) {
         setStudyMode(false);
       }
+      if (corefMap && corefMap.isPanelOpen()) {
+        corefMap.setPanelOpen(false, { silent: true });
+      }
       if (speechSettingsCollapse) {
         speechSettingsCollapse.classList.remove("hidden");
       }
@@ -1655,6 +1681,56 @@ if (speechSettingsToggleBtn) {
     setSpeechSettingsOpen(!isSpeechSettingsOpen);
   });
 }
+
+function syncCorefToggleAvailability() {
+  if (!corefToggleBtn) return;
+  const blockedByStudy = isStudyModeActive && currentStudyStep <= 2;
+  const disabled = !currentRenderedText || blockedByStudy;
+  corefToggleBtn.disabled = disabled;
+  corefToggleBtn.title = blockedByStudy
+    ? "精読テストのStep 1・2では指示語照応を使用できません"
+    : "指示語・代名詞の照応（何を指すか）を表示";
+}
+
+corefMap = initCorefMap({
+  toggleBtn: corefToggleBtn,
+  apiBaseUrl: API_BASE_URL,
+  getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
+  onAuthError: () => {
+    sessionStorage.removeItem("svocm_api_token");
+    if (authModal) authModal.classList.remove("hidden");
+  },
+  onServerOnline: () => {
+    serverStatus.className = "status-badge online";
+    statusText.textContent = "サーバー準備完了";
+  },
+  onPanelOpenChange: (open) => {
+    if (open) {
+      if (speechPlayer && speechPlayer.isPanelOpen()) {
+        speechPlayer.setPanelOpen(false, { silent: true });
+        isSpeechPanelOpen = false;
+        setSpeechSettingsOpen(false);
+        syncAiCorrectButtonAvailability();
+      }
+      clearCrossHighlight();
+      triggerButtonBurst(corefToggleBtn);
+    }
+  },
+  onJumpToSentence: (targetIndex) => {
+    if (
+      paragraphSentences.length >= 2 &&
+      Number.isInteger(targetIndex) &&
+      targetIndex >= 0 &&
+      targetIndex < paragraphSentences.length &&
+      targetIndex !== currentParagraphIndex
+    ) {
+      selectParagraphSentence(targetIndex, { animate: true });
+    }
+  },
+  canHighlightChunks: () => !isStudyModeActive || currentStudyStep >= 3
+});
+
+syncCorefToggleAvailability();
 
 // 3.3.7. 複数文（パラグラフ）の1文ずつ切替ナビゲーション
 function abortActiveParagraphAnalyze() {
@@ -1724,6 +1800,7 @@ function updateParagraphPreviewSentence(sIdx) {
     renderParagraphPreviewSentenceInner(span, sIdx);
   }
   syncParagraphMarkerToggleUi();
+  if (corefMap) corefMap.syncHighlights();
 }
 
 function refreshAllParagraphPreviewMarkers() {
@@ -1736,6 +1813,7 @@ function refreshAllParagraphPreviewMarkers() {
         renderParagraphPreviewSentenceInner(span, idx);
       }
     });
+  if (corefMap) corefMap.syncHighlights();
 }
 
 function syncParagraphMarkerToggleUi() {
@@ -1932,7 +2010,10 @@ function renderParagraphNavTabsAndPreview() {
 
         renderParagraphPreviewSentenceInner(span, sIdx);
 
-        span.addEventListener("click", () => {
+        span.addEventListener("click", (e) => {
+          if (corefMap && corefMap.handlePreviewClick(e)) {
+            return;
+          }
           selectParagraphSentence(sIdx, { animate: true });
         });
         span.addEventListener("keydown", (e) => {
@@ -2433,6 +2514,9 @@ function initCrossHighlight() {
         }
         return;
       }
+      if (corefMap && corefMap.handleChunkClick(e)) {
+        return;
+      }
       const headerHit = e.target.closest(".chunk-nested-header");
       const target = headerHit
         ? headerHit.closest(".chunk-nested[data-hl-ids]")
@@ -2536,10 +2620,19 @@ function initCrossHighlight() {
   }
 
   document.addEventListener("click", (e) => {
+    if (
+      corefMap &&
+      corefMap.hasFocus() &&
+      !e.target.closest(
+        ".coref-map-panel, .coref-token, .coref-preview-span, .coref-toggle-trigger-btn"
+      )
+    ) {
+      corefMap.clearFocus();
+    }
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .example-save-btn, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary"
       )
     ) {
       return;
@@ -4087,6 +4180,9 @@ analyzeBtn.addEventListener("click", async () => {
     speechPlayer.setMode("chunk", { silent: true });
     speechPlayer.setPanelOpen(false, { silent: true });
   }
+  if (corefMap) {
+    corefMap.reset();
+  }
   isSpeechPanelOpen = false;
   isSpeechPlaybackActive = false;
   setSpeechSettingsOpen(false);
@@ -4097,6 +4193,7 @@ analyzeBtn.addEventListener("click", async () => {
   currentRenderedGrammarCheck = [];
   currentRenderedTokens = [];
   syncPatternBadgeDisplay();
+  syncCorefToggleAvailability();
   if (exampleBook) exampleBook.syncCurrentEntry();
   enResult.classList.add("hidden");
   resetTranslationView();
@@ -4278,6 +4375,22 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
 
   // チャンク内テキストへカラオケ連動用の単語スパンを付与
   annotateChunksWithSpeechWords(chunksContainer, clonedTokens);
+
+  // 指示語照応マップへ現在の文脈（単文またはパラグラフ全文・現在文インデックス・トークン）を同期
+  if (corefMap) {
+    const corefSentences =
+      paragraphSentences.length >= 2
+        ? paragraphSentences
+        : (currentRenderedText ? [currentRenderedText] : []);
+    const corefSentIdx =
+      paragraphSentences.length >= 2 ? currentParagraphIndex : 0;
+    corefMap.setContext({
+      sentences: corefSentences,
+      sentenceIndex: corefSentIdx,
+      tokens: clonedTokens
+    });
+  }
+  syncCorefToggleAvailability();
 
   // 音声読み上げプレイヤーへ現在の英文・意味のかたまりチャンクを同期
   if (speechPlayer) {
