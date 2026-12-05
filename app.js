@@ -49,9 +49,6 @@ const analyzeBtn = document.getElementById("analyze-btn");
 const historyBtn = document.getElementById("history-btn");
 
 const treeCard = document.getElementById("en-tree-card");
-const translationCard = document.getElementById("en-translation-card");
-const grammarCard = document.getElementById("en-grammar-card");
-const tokensCard = document.getElementById("en-tokens-card");
 const zoomInBtn = document.getElementById("zoom-in-btn");
 const zoomOutBtn = document.getElementById("zoom-out-btn");
 const zoomFitBtn = document.getElementById("zoom-fit-btn");
@@ -60,24 +57,6 @@ const zoomLevelText = document.getElementById("zoom-level-text");
 const treeFullscreenBtn = document.getElementById("tree-fullscreen-btn");
 const treeExportPngBtn = document.getElementById("tree-export-png-btn");
 const treeExportSvgBtn = document.getElementById("tree-export-svg-btn");
-
-const printViewBtn = document.getElementById("print-view-btn");
-const printViewToolbar = document.getElementById("print-view-toolbar");
-const printExecBtn = document.getElementById("print-exec-btn");
-const printCloseBtn = document.getElementById("print-close-btn");
-const printExpandChunksCb = document.getElementById("print-expand-chunks-cb");
-const printIncTranslationCb = document.getElementById("print-inc-translation-cb");
-const printIncTreeCb = document.getElementById("print-inc-tree-cb");
-const printIncGrammarCb = document.getElementById("print-inc-grammar-cb");
-const printIncTokensCb = document.getElementById("print-inc-tokens-cb");
-const printSummaryHeader = document.getElementById("print-summary-header");
-const printSummarySource = document.getElementById("print-summary-source");
-const printSummaryDate = document.getElementById("print-summary-date");
-const printSummarySentence = document.getElementById("print-summary-sentence");
-const printPageChunks = document.getElementById("print-page-chunks");
-const printPageTranslation = document.getElementById("print-page-translation");
-const printPageTree = document.getElementById("print-page-tree");
-const printPageExtra = document.getElementById("print-page-extra");
 
 const paragraphNavBar = document.getElementById("paragraph-nav-bar");
 const paragraphPositionBadge = document.getElementById("paragraph-position-badge");
@@ -122,18 +101,19 @@ const speechPauseGroup = document.getElementById("speech-pause-group");
 const speechVoiceSelect = document.getElementById("speech-voice-select");
 const speechLoopCb = document.getElementById("speech-loop-cb");
 const speechStatusText = document.getElementById("speech-status-text");
+const speechSettingsToggleBtn = document.getElementById("speech-settings-toggle-btn");
+const speechSettingsCollapse = document.getElementById("speech-settings-collapse");
 
 let currentTreeZoom = 1.0;
 let baseTreeWidth = 520;
 let baseTreeHeight = 300;
 let isTreeFullscreen = false;
-let isPrintPreviewMode = false;
-let printPreviewSnapshot = null;
-let directPrintSnapshot = null;
-let isPreparedForPrint = false;
 let currentRenderedText = "";
-let currentRenderedInterpretationLabel = "";
+let currentRenderedPattern = "";
 let currentRenderedTokens = [];
+let isSpeechSettingsOpen = false;
+let isSpeechPanelOpen = false;
+let isSpeechPlaybackActive = false;
 
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
@@ -184,10 +164,16 @@ let translationAbortController = null;
 let isTranslationCollapsedByUser = false;
 const translationCache = new Map();
 
+const aiChunksControls = document.getElementById("en-ai-chunks-controls");
 const aiSourceTabs = document.getElementById("en-ai-source-tabs");
 const sourceBaseBtn = document.getElementById("en-source-base-btn");
 const sourceAiBtn = document.getElementById("en-source-ai-btn");
+const aiCorrectNoteToggleBtn = document.getElementById("en-ai-correct-note-toggle-btn");
+const aiCorrectNoteCollapse = document.getElementById("en-ai-correct-note-collapse");
 const aiCorrectBtn = document.getElementById("en-ai-correct-btn");
+const aiCorrectBtnLabel = aiCorrectBtn
+  ? aiCorrectBtn.querySelector(".chunk-grid-btn-label")
+  : null;
 const aiCorrectError = document.getElementById("en-ai-correct-error");
 const aiCorrectLoading = document.getElementById("en-ai-correct-loading");
 
@@ -217,6 +203,7 @@ let currentBaseAnalysis = null;
 let currentAiAnalysis = null;
 let currentAnalysisSource = "base";
 let currentInterpretationKey = "tough";
+let isAiNoteOpen = false;
 let aiCorrectAbortController = null;
 
 // 1. ページ読み込み時の初期化とスリープ対策
@@ -323,15 +310,17 @@ if (clearBtn) {
       speechPlayer.setMode("chunk", { silent: true });
       speechPlayer.setPanelOpen(false, { silent: true });
     }
-    setPrintPreviewMode(false);
+    isSpeechPanelOpen = false;
+    isSpeechPlaybackActive = false;
+    setSpeechSettingsOpen(false);
     setStudyMode(false);
     setTreeFullscreen(false);
     clearCrossHighlight();
     resetParagraphNavState();
     currentRenderedText = "";
-    currentRenderedInterpretationLabel = "";
+    currentRenderedPattern = "";
     currentRenderedTokens = [];
-    if (printViewBtn) printViewBtn.disabled = true;
+    syncPatternBadgeDisplay();
     inputText.value = "";
     errorBox.classList.add("hidden");
     if (warningBox) warningBox.classList.add("hidden");
@@ -506,7 +495,7 @@ function initTreeInteractions() {
   let didPanDrag = false;
 
   treeContainer.addEventListener("mousedown", (e) => {
-    if (e.button !== 0 || isPrintPreviewMode) return;
+    if (e.button !== 0) return;
     const rect = treeContainer.getBoundingClientRect();
     const clickX = e.clientX - rect.left - treeContainer.clientLeft;
     const clickY = e.clientY - rect.top - treeContainer.clientTop;
@@ -686,8 +675,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (isTreeFullscreen) {
       setTreeFullscreen(false);
-    } else if (isPrintPreviewMode) {
-      setPrintPreviewMode(false);
     } else if (speechPlayer && speechPlayer.isPickMode()) {
       speechPlayer.setPickMode(false);
     } else if (activeHighlightIds.length > 0) {
@@ -700,7 +687,6 @@ document.addEventListener("keydown", (e) => {
 
   if (
     isStudyModeActive &&
-    !isPrintPreviewMode &&
     !isTreeFullscreen &&
     (e.key === "ArrowLeft" || e.key === "ArrowRight")
   ) {
@@ -723,7 +709,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// 3.3. 統語ツリーの画像保存（PNG / SVG）および印刷用ビュー
+// 3.3. 統語ツリーの画像保存（PNG / SVG）
 function buildTreeExportFilename(ext) {
   const words = String(currentRenderedText || "")
     .toLowerCase()
@@ -853,396 +839,6 @@ if (treeExportPngBtn) {
   treeExportPngBtn.addEventListener("click", exportTreeAsPng);
 }
 
-function updatePrintSummaryHeader() {
-  if (printSummarySentence) {
-    printSummarySentence.textContent = currentRenderedText || "";
-  }
-  if (printSummarySource) {
-    const parts = [];
-    if (paragraphSentences.length >= 2) {
-      parts.push(`${currentParagraphIndex + 1} / ${paragraphSentences.length} 文目`);
-    }
-    parts.push(currentAnalysisSource === "ai" ? "AI補正" : "通常解析");
-    if (currentRenderedInterpretationLabel) {
-      parts.push(currentRenderedInterpretationLabel);
-    }
-    printSummarySource.textContent = parts.join(" / ");
-  }
-  if (printSummaryDate) {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    printSummaryDate.textContent = `${y}/${m}/${d}`;
-  }
-}
-
-function setAllNestedChunksExpanded(chunksContainer, expanded) {
-  if (!chunksContainer) return;
-  chunksContainer.querySelectorAll(".chunk-nested").forEach((box) => {
-    const subContainer = box.querySelector(":scope > .sub-chunks-container");
-    const toggleBtn = box.querySelector(":scope > .chunk-nested-header .chunk-toggle-btn");
-    if (subContainer) {
-      subContainer.classList.toggle("hidden", !expanded);
-    }
-    if (toggleBtn) {
-      toggleBtn.textContent = expanded ? "閉じる ▲" : "表示 ▼";
-      toggleBtn.setAttribute("aria-expanded", String(expanded));
-    }
-  });
-}
-
-function resetPrintFitVariables(pageEl) {
-  if (!pageEl) return;
-  const inner = pageEl.querySelector(":scope > .print-fit-stage > .print-fit-inner");
-  if (!inner) return;
-  inner.style.removeProperty("--print-fit-scale");
-  inner.style.removeProperty("--print-inner-width");
-  inner.style.width = "";
-}
-
-function fitPortraitPageToOneSheet(pageEl, options = {}) {
-  if (!pageEl || pageEl.classList.contains("print-section-hidden")) return;
-  const stage = pageEl.querySelector(":scope > .print-fit-stage");
-  const inner = stage ? stage.querySelector(":scope > .print-fit-inner") : null;
-  if (!stage || !inner) return;
-
-  const forPrint = Boolean(options && options.forPrint);
-  const A4_PORTRAIT_W_PX = 718;
-  const A4_PORTRAIT_H_PX = 1024;
-
-  const availW = forPrint ? A4_PORTRAIT_W_PX : stage.clientWidth;
-  const availH = forPrint ? A4_PORTRAIT_H_PX : stage.clientHeight;
-  if (availW <= 0 || availH <= 0) return;
-
-  inner.style.removeProperty("--print-fit-scale");
-  inner.style.removeProperty("--print-inner-width");
-  inner.style.width = `${Math.round(availW)}px`;
-
-  if (inner.scrollHeight <= availH) {
-    inner.style.width = "";
-    inner.style.setProperty("--print-inner-width", "100%");
-    inner.style.setProperty("--print-fit-scale", "1");
-    return;
-  }
-
-  let low = 0.28;
-  let high = 1.0;
-  let best = low;
-
-  for (let step = 0; step < 10; step++) {
-    const mid = (low + high) / 2;
-    inner.style.width = `${Math.round(availW / mid)}px`;
-    const measuredH = inner.scrollHeight;
-    if (measuredH * mid <= availH) {
-      best = mid;
-      low = mid;
-    } else {
-      high = mid;
-    }
-  }
-
-  const finalScale = Math.max(0.28, Math.min(1, best * 0.985));
-  inner.style.width = "";
-  inner.style.setProperty("--print-inner-width", `${(100 / finalScale).toFixed(2)}%`);
-  inner.style.setProperty("--print-fit-scale", finalScale.toFixed(4));
-}
-
-function fitTreeForPrintPage(options = {}) {
-  if (printPageTree && printPageTree.classList.contains("print-section-hidden")) {
-    return;
-  }
-  const treeContainer = document.getElementById("en-tree");
-  const svgEl = treeContainer ? treeContainer.querySelector("svg") : null;
-  if (!svgEl || baseTreeWidth <= 0 || baseTreeHeight <= 0) return;
-
-  const forPrint = Boolean(options && options.forPrint);
-  svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
-
-  if (forPrint) {
-    // A4横（297x210mm・余白8mm・カード枠/ヘッダー除算後の安全領域 269x165mm）へ比率維持で最大化フィット
-    const maxPrintWmm = 269;
-    const maxPrintHmm = 165;
-    const mmScale = Math.min(maxPrintWmm / baseTreeWidth, maxPrintHmm / baseTreeHeight);
-    const wMm = (baseTreeWidth * mmScale).toFixed(2);
-    const hMm = (baseTreeHeight * mmScale).toFixed(2);
-    svgEl.setAttribute("width", String(Math.round(baseTreeWidth)));
-    svgEl.setAttribute("height", String(Math.round(baseTreeHeight)));
-    svgEl.style.width = `${wMm}mm`;
-    svgEl.style.height = `${hMm}mm`;
-  } else {
-    svgEl.style.width = "";
-    svgEl.style.height = "";
-    const availW = Math.max(treeContainer.clientWidth - 16, 160);
-    const availH = Math.max(treeContainer.clientHeight - 16, 120);
-    const scale = Math.min(availW / baseTreeWidth, availH / baseTreeHeight);
-    const nextW = Math.max(1, Math.floor(baseTreeWidth * scale));
-    const nextH = Math.max(1, Math.floor(baseTreeHeight * scale));
-    svgEl.setAttribute("width", String(nextW));
-    svgEl.setAttribute("height", String(nextH));
-    svgEl.style.width = `${nextW}px`;
-    svgEl.style.height = `${nextH}px`;
-  }
-}
-
-function applyPrintPageLayouts(options = {}) {
-  fitPortraitPageToOneSheet(printPageChunks, options);
-  fitPortraitPageToOneSheet(printPageTranslation, options);
-  fitTreeForPrintPage(options);
-}
-
-function resetAllPrintPageLayouts() {
-  resetPrintFitVariables(printPageChunks);
-  resetPrintFitVariables(printPageTranslation);
-  const svgEl = document.querySelector("#en-tree svg");
-  if (svgEl) {
-    svgEl.style.width = "";
-    svgEl.style.height = "";
-  }
-}
-
-function applyPrintPreviewOptions() {
-  if (!isPrintPreviewMode) return;
-  const chunksContainer = document.getElementById("en-chunks");
-
-  if (printExpandChunksCb) {
-    if (printExpandChunksCb.checked) {
-      setAllNestedChunksExpanded(chunksContainer, true);
-    } else {
-      setAllNestedChunksExpanded(chunksContainer, false);
-      if (printPreviewSnapshot) {
-        restoreExpandedChunkStates(chunksContainer, printPreviewSnapshot.expandedChunks);
-      }
-    }
-  }
-
-  const hasTranslation = Boolean(
-    translationBody && !translationBody.classList.contains("hidden")
-  );
-  const showTranslation = Boolean(
-    hasTranslation && (!printIncTranslationCb || printIncTranslationCb.checked)
-  );
-  if (printPageTranslation) {
-    printPageTranslation.classList.toggle("print-section-hidden", !showTranslation);
-  }
-  if (translationCard) {
-    translationCard.classList.toggle("print-section-hidden", !showTranslation);
-    if (showTranslation) {
-      setTranslationCollapsed(false);
-    }
-  }
-
-  const showTree = !printIncTreeCb || printIncTreeCb.checked;
-  if (printPageTree) {
-    printPageTree.classList.toggle("print-section-hidden", !showTree);
-  }
-  if (treeCard) {
-    treeCard.classList.toggle("print-section-hidden", !showTree);
-  }
-
-  const showGrammar = !printIncGrammarCb || printIncGrammarCb.checked;
-  if (grammarCard) {
-    grammarCard.classList.toggle("print-section-hidden", !showGrammar);
-    if (showGrammar) {
-      grammarCard.open = true;
-    }
-  }
-
-  const showTokens = Boolean(printIncTokensCb && printIncTokensCb.checked);
-  if (tokensCard) {
-    tokensCard.classList.toggle("print-section-hidden", !showTokens);
-    if (showTokens) {
-      tokensCard.open = true;
-    }
-  }
-
-  if (printPageExtra) {
-    printPageExtra.classList.toggle("print-section-hidden", !showGrammar && !showTokens);
-  }
-
-  requestAnimationFrame(() => {
-    if (isPrintPreviewMode) {
-      applyPrintPageLayouts({ forPrint: false });
-    }
-  });
-}
-
-function setPrintPreviewMode(open) {
-  const nextState = Boolean(open);
-  if (isPrintPreviewMode === nextState) return;
-  const chunksContainer = document.getElementById("en-chunks");
-
-  if (nextState) {
-    if (!currentRenderedText) return;
-    if (speechPlayer) speechPlayer.stop();
-    setStudyMode(false);
-    setTreeFullscreen(false);
-    clearCrossHighlight();
-
-    printPreviewSnapshot = {
-      expandedChunks: captureExpandedChunkStates(chunksContainer),
-      grammarOpen: grammarCard ? grammarCard.open : false,
-      tokensOpen: tokensCard ? tokensCard.open : false,
-      translationCollapsed: translationBody
-        ? translationBody.classList.contains("is-collapsed")
-        : false,
-      treeZoom: currentTreeZoom,
-      scrollY: window.scrollY
-    };
-
-    const hasTranslation = Boolean(
-      translationBody && !translationBody.classList.contains("hidden")
-    );
-    if (printIncTranslationCb) {
-      printIncTranslationCb.disabled = !hasTranslation;
-      printIncTranslationCb.checked = hasTranslation;
-    }
-
-    isPrintPreviewMode = true;
-    updatePrintSummaryHeader();
-    document.body.classList.add("print-preview-mode");
-    if (printViewToolbar) printViewToolbar.classList.remove("hidden");
-    if (printSummaryHeader) printSummaryHeader.classList.remove("hidden");
-    applyPrintPreviewOptions();
-    window.scrollTo({ top: 0, behavior: "auto" });
-  } else {
-    isPrintPreviewMode = false;
-    isPreparedForPrint = false;
-    document.body.classList.remove("print-preview-mode");
-    if (printViewToolbar) printViewToolbar.classList.add("hidden");
-    if (printSummaryHeader) printSummaryHeader.classList.add("hidden");
-
-    [
-      printPageTranslation,
-      printPageTree,
-      printPageExtra,
-      translationCard,
-      treeCard,
-      grammarCard,
-      tokensCard
-    ].forEach((el) => {
-      if (el) el.classList.remove("print-section-hidden");
-    });
-
-    resetAllPrintPageLayouts();
-
-    if (printIncTranslationCb) {
-      printIncTranslationCb.disabled = false;
-    }
-
-    const snap = printPreviewSnapshot;
-    printPreviewSnapshot = null;
-    if (snap) {
-      setAllNestedChunksExpanded(chunksContainer, false);
-      restoreExpandedChunkStates(chunksContainer, snap.expandedChunks);
-      if (grammarCard) grammarCard.open = snap.grammarOpen;
-      if (tokensCard) tokensCard.open = snap.tokensOpen;
-      if (translationBody && !translationBody.classList.contains("hidden")) {
-        setTranslationCollapsed(snap.translationCollapsed);
-      }
-      requestAnimationFrame(() => {
-        applyTreeZoom(snap.treeZoom);
-        window.scrollTo({ top: snap.scrollY, behavior: "auto" });
-      });
-    }
-  }
-}
-
-function prepareLayoutForPrint() {
-  if (!currentRenderedText || isPreparedForPrint) return;
-  if (speechPlayer) speechPlayer.stop();
-  if (isStudyModeActive) {
-    setStudyMode(false);
-  }
-  isPreparedForPrint = true;
-  updatePrintSummaryHeader();
-
-  if (!isPrintPreviewMode) {
-    const hasTranslation = Boolean(
-      translationBody &&
-      !translationBody.classList.contains("hidden") &&
-      !translationBody.classList.contains("is-collapsed")
-    );
-    directPrintSnapshot = {
-      treeZoom: currentTreeZoom,
-      summaryWasHidden: printSummaryHeader
-        ? printSummaryHeader.classList.contains("hidden")
-        : true,
-      translationPageWasHidden: printPageTranslation
-        ? printPageTranslation.classList.contains("print-section-hidden")
-        : false
-    };
-    if (printSummaryHeader) printSummaryHeader.classList.remove("hidden");
-    if (printPageTranslation && !hasTranslation) {
-      printPageTranslation.classList.add("print-section-hidden");
-    }
-  }
-
-  applyPrintPageLayouts({ forPrint: true });
-}
-
-function restoreLayoutAfterPrint() {
-  if (!isPreparedForPrint) return;
-  isPreparedForPrint = false;
-
-  if (isPrintPreviewMode) {
-    applyPrintPageLayouts({ forPrint: false });
-    return;
-  }
-
-  const snap = directPrintSnapshot;
-  directPrintSnapshot = null;
-  resetAllPrintPageLayouts();
-  if (snap) {
-    if (printSummaryHeader && snap.summaryWasHidden) {
-      printSummaryHeader.classList.add("hidden");
-    }
-    if (printPageTranslation && !snap.translationPageWasHidden) {
-      printPageTranslation.classList.remove("print-section-hidden");
-    }
-    applyTreeZoom(snap.treeZoom);
-  }
-}
-
-if (printViewBtn) {
-  printViewBtn.addEventListener("click", () => setPrintPreviewMode(true));
-}
-if (printCloseBtn) {
-  printCloseBtn.addEventListener("click", () => setPrintPreviewMode(false));
-}
-if (printExecBtn) {
-  printExecBtn.addEventListener("click", () => {
-    prepareLayoutForPrint();
-    window.print();
-  });
-}
-
-[
-  printExpandChunksCb,
-  printIncTranslationCb,
-  printIncTreeCb,
-  printIncGrammarCb,
-  printIncTokensCb
-].forEach((cb) => {
-  if (cb) {
-    cb.addEventListener("change", applyPrintPreviewOptions);
-  }
-});
-
-window.addEventListener("beforeprint", prepareLayoutForPrint);
-window.addEventListener("afterprint", restoreLayoutAfterPrint);
-
-let printResizeTimer = null;
-window.addEventListener("resize", () => {
-  if (!isPrintPreviewMode || isPreparedForPrint) return;
-  if (printResizeTimer) clearTimeout(printResizeTimer);
-  printResizeTimer = setTimeout(() => {
-    if (isPrintPreviewMode && !isPreparedForPrint) {
-      applyPrintPageLayouts({ forPrint: false });
-    }
-  }, 120);
-});
-
 // ボタン押下時の放射バースト演出（電球・花火風）
 const activeButtonBursts = new WeakMap();
 
@@ -1353,10 +949,21 @@ function updateStudyStepHint() {
   }
 }
 
+function syncPatternBadgeDisplay() {
+  const patternEl = document.getElementById("en-pattern");
+  if (!patternEl) return;
+  if (isStudyModeActive && currentStudyStep <= 2) {
+    patternEl.textContent = "？";
+  } else {
+    patternEl.textContent = currentRenderedPattern || "";
+  }
+}
+
 function syncStudyStepUi(animate = false) {
   if (!isStudyModeActive) return;
 
   document.body.dataset.studyStep = String(currentStudyStep);
+  syncPatternBadgeDisplay();
 
   if (studyPlainSentence) {
     if (currentStudyStep === 1 && !studyPlainSentence.textContent && currentRenderedText) {
@@ -1420,6 +1027,7 @@ function setStudyStep(nextStep, options = {}) {
       if (isStudyModeActive && currentStudyStep >= 3) {
         fitTreeToContainer();
         if (currentAiAnalysis) {
+          aiSourceTabPill.sync({ animate: false });
           treeAiSourceTabPill.sync({ animate: false });
         }
         if (interpretationTabPill) {
@@ -1447,7 +1055,8 @@ function setStudyMode(active, options = {}) {
     if (speechPlayer) {
       speechPlayer.setPanelOpen(false, { silent: true });
     }
-    setPrintPreviewMode(false);
+    isSpeechPanelOpen = false;
+    setSpeechSettingsOpen(false);
     setTreeFullscreen(false);
     clearCrossHighlight();
     clearStudyRevealedChunks();
@@ -1467,6 +1076,7 @@ function setStudyMode(active, options = {}) {
     }
 
     syncStudyStepUi(false);
+    syncAiCorrectButtonAvailability();
     applySpeechHighlight(activeSpeechChunk);
     applySpeechWordProgress(activeSpeechWordProgress);
     applySpeechStartAnchor(activeSpeechStartTokenId);
@@ -1479,6 +1089,7 @@ function setStudyMode(active, options = {}) {
     studyStepTabPill.reset();
     document.body.classList.remove("study-mode-active");
     delete document.body.dataset.studyStep;
+    syncPatternBadgeDisplay();
     if (studyModeBar) studyModeBar.classList.add("hidden");
     if (studyPlainSentence) studyPlainSentence.classList.add("hidden");
     if (studyModeBtn) {
@@ -1486,6 +1097,7 @@ function setStudyMode(active, options = {}) {
       studyModeBtn.setAttribute("aria-pressed", "false");
     }
     clearStudyRevealedChunks();
+    syncAiCorrectButtonAvailability();
 
     if (
       wasStudyActive &&
@@ -1504,9 +1116,10 @@ function setStudyMode(active, options = {}) {
 
     if (wasTreeHidden && !enResult.classList.contains("hidden")) {
       requestAnimationFrame(() => {
-        if (!isStudyModeActive && !isPrintPreviewMode) {
+        if (!isStudyModeActive) {
           fitTreeToContainer();
           if (currentAiAnalysis) {
+            aiSourceTabPill.sync({ animate: false });
             treeAiSourceTabPill.sync({ animate: false });
           }
           if (interpretationTabPill) {
@@ -1743,7 +1356,7 @@ function clearSpeechWordProgress() {
 
 function applySpeechHighlight(chunkInfo) {
   clearSpeechHighlight();
-  if (!chunkInfo || isPrintPreviewMode) return;
+  if (!chunkInfo) return;
   if (isStudyModeActive && currentStudyStep === 1) return;
 
   const tokenIds = Array.isArray(chunkInfo.tokenIds) ? chunkInfo.tokenIds : [];
@@ -1800,7 +1413,7 @@ function applySpeechHighlight(chunkInfo) {
 
 function applySpeechWordProgress(progress) {
   clearSpeechWordProgress();
-  if (!progress || isPrintPreviewMode) return;
+  if (!progress) return;
 
   const activeIds =
     Array.isArray(progress.activeTokenIds) && progress.activeTokenIds.length > 0
@@ -1871,7 +1484,7 @@ function clearSpeechStartAnchor() {
 
 function applySpeechStartAnchor(tokenId) {
   clearSpeechStartAnchor();
-  if (!Number.isInteger(tokenId) || isPrintPreviewMode) return;
+  if (!Number.isInteger(tokenId)) return;
 
   if (isStudyModeActive && currentStudyStep === 1) {
     if (studyPlainSentence) {
@@ -1932,6 +1545,10 @@ speechPlayer = initSpeechPlayer({
     applySpeechWordProgress(activeSpeechWordProgress);
   },
   onPlayStateChange: (playing, state) => {
+    isSpeechPlaybackActive = Boolean(
+      playing || state === "paused" || state === "loading"
+    );
+    syncAiCorrectButtonAvailability();
     if (!playing && state !== "paused") {
       activeSpeechChunk = null;
       activeSpeechWordProgress = null;
@@ -1947,10 +1564,15 @@ speechPlayer = initSpeechPlayer({
     document.body.classList.toggle("speech-pick-mode", Boolean(picking));
   },
   onPanelOpenChange: (open) => {
+    isSpeechPanelOpen = Boolean(open);
     if (open) {
       if (isStudyModeActive) {
         setStudyMode(false);
       }
+      if (speechSettingsCollapse) {
+        speechSettingsCollapse.classList.remove("hidden");
+      }
+      setSpeechSettingsOpen(false);
       triggerButtonBurst(speechToggleBtn);
       if (
         activeHighlightIds.length > 0 &&
@@ -1959,9 +1581,34 @@ speechPlayer = initSpeechPlayer({
       ) {
         speechPlayer.setStartTokenId(activeHighlightIds[0], { source: "highlight" });
       }
+    } else {
+      setSpeechSettingsOpen(false);
     }
+    syncAiCorrectButtonAvailability();
   }
 });
+
+function setSpeechSettingsOpen(open) {
+  isSpeechSettingsOpen = Boolean(open);
+  if (speechSettingsCollapse) {
+    if (isSpeechSettingsOpen) {
+      speechSettingsCollapse.classList.remove("hidden");
+      void speechSettingsCollapse.offsetHeight;
+    }
+    speechSettingsCollapse.classList.toggle("is-open", isSpeechSettingsOpen);
+    speechSettingsCollapse.setAttribute("aria-hidden", String(!isSpeechSettingsOpen));
+  }
+  if (speechSettingsToggleBtn) {
+    speechSettingsToggleBtn.classList.toggle("is-open", isSpeechSettingsOpen);
+    speechSettingsToggleBtn.setAttribute("aria-expanded", String(isSpeechSettingsOpen));
+  }
+}
+
+if (speechSettingsToggleBtn) {
+  speechSettingsToggleBtn.addEventListener("click", () => {
+    setSpeechSettingsOpen(!isSpeechSettingsOpen);
+  });
+}
 
 // 3.3.7. 複数文（パラグラフ）の1文ずつ切替ナビゲーション
 function abortActiveParagraphAnalyze() {
@@ -2143,6 +1790,7 @@ function applyCachedParagraphSentence(entry, index) {
   currentAnalysisSource =
     entry.analysisSource === "ai" && entry.aiAnalysis ? "ai" : "base";
   currentInterpretationKey = entry.interpretationKey || "tough";
+  isAiNoteOpen = false;
 
   updateAiCorrectionUi();
   const targetData =
@@ -2169,7 +1817,6 @@ async function selectParagraphSentence(targetIndex, options = {}) {
   abortActiveTranslation();
 
   if (speechPlayer) speechPlayer.stop();
-  setPrintPreviewMode(false);
   setTreeFullscreen(false);
   clearCrossHighlight();
   errorBox.classList.add("hidden");
@@ -2542,7 +2189,7 @@ function applyCrossHighlight(ids, options = {}) {
 }
 
 function toggleCrossHighlight(ids, sourceKey, options = {}) {
-  if (isPrintPreviewMode || (isStudyModeActive && currentStudyStep < 3)) return;
+  if (isStudyModeActive && currentStudyStep < 3) return;
   const normalized = Array.isArray(ids)
     ? Array.from(new Set(ids.filter((n) => Number.isInteger(n) && n >= 0))).sort((a, b) => a - b)
     : [];
@@ -2701,7 +2348,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .interpretation-tabs, .collapsible-summary"
       )
     ) {
       return;
@@ -3857,12 +3504,81 @@ function setAiCorrectLoadingVisible(visible) {
   });
 }
 
+function getAiCorrectBlockReason() {
+  if (isStudyModeActive) {
+    return "精読テスト中はAI補正を実行できません";
+  }
+  if (
+    isSpeechPanelOpen ||
+    isSpeechPlaybackActive ||
+    (speechPlayer && (speechPlayer.isPanelOpen() || speechPlayer.isPlaying()))
+  ) {
+    return "音声読み上げ中はAI補正を実行できません";
+  }
+  return "";
+}
+
+function isAiCorrectionBlockedByMode() {
+  return Boolean(getAiCorrectBlockReason());
+}
+
+function syncAiCorrectButtonAvailability() {
+  const isRunning = Boolean(aiCorrectAbortController);
+  const blockReason = getAiCorrectBlockReason();
+  const triggerDisabled = isRunning || Boolean(blockReason);
+
+  [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
+    if (btn) btn.disabled = triggerDisabled;
+  });
+  if (aiCorrectBtn) {
+    aiCorrectBtn.title = blockReason || "AIで構文解析を検証・補正";
+  }
+  if (treeAiCorrectBtn) {
+    treeAiCorrectBtn.title = blockReason || "AIで統語ツリーを検証・補正";
+  }
+}
+
 function setAiCorrectControlsDisabled(disabled) {
   [sourceBaseBtn, sourceAiBtn, treeSourceBaseBtn, treeSourceAiBtn].forEach((btn) => {
     if (btn) btn.disabled = disabled;
   });
+  const blockReason = getAiCorrectBlockReason();
+  const triggerDisabled = Boolean(disabled || blockReason);
   [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
-    if (btn) btn.disabled = disabled;
+    if (btn) btn.disabled = triggerDisabled;
+  });
+  if (aiCorrectBtn) {
+    aiCorrectBtn.title = blockReason || "AIで構文解析を検証・補正";
+  }
+  if (treeAiCorrectBtn) {
+    treeAiCorrectBtn.title = blockReason || "AIで統語ツリーを検証・補正";
+  }
+}
+
+function setAiCorrectBtnLabel(text) {
+  if (aiCorrectBtnLabel) {
+    aiCorrectBtnLabel.textContent = text;
+  } else if (aiCorrectBtn) {
+    aiCorrectBtn.textContent = text;
+  }
+}
+
+function setAiNoteOpen(open) {
+  isAiNoteOpen = Boolean(open);
+  if (aiCorrectNoteCollapse) {
+    aiCorrectNoteCollapse.classList.toggle("is-open", isAiNoteOpen);
+    aiCorrectNoteCollapse.setAttribute("aria-hidden", String(!isAiNoteOpen));
+  }
+  if (aiCorrectNoteToggleBtn) {
+    aiCorrectNoteToggleBtn.classList.toggle("is-open", isAiNoteOpen);
+    aiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(isAiNoteOpen));
+  }
+}
+
+if (aiCorrectNoteToggleBtn) {
+  aiCorrectNoteToggleBtn.addEventListener("click", () => {
+    if (!currentAiAnalysis || currentAnalysisSource !== "ai") return;
+    setAiNoteOpen(!isAiNoteOpen);
   });
 }
 
@@ -3870,10 +3586,14 @@ function updateAiCorrectionUi(options = {}) {
   const hasAi = Boolean(currentAiAnalysis);
   const isAiActive = hasAi && currentAnalysisSource === "ai";
   const animateTabs = Boolean(options && options.animateTabs);
+  const canShowNote = Boolean(isAiActive && currentAiAnalysis.ai_correction);
 
-  [aiSourceTabs, treeAiSourceTabs].forEach((tabsEl) => {
-    if (tabsEl) tabsEl.classList.toggle("hidden", !hasAi);
-  });
+  if (aiChunksControls) {
+    aiChunksControls.classList.toggle("hidden", !hasAi);
+  }
+  if (treeAiSourceTabs) {
+    treeAiSourceTabs.classList.toggle("hidden", !hasAi);
+  }
   [sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
     if (!btn) return;
     btn.classList.toggle("active", !isAiActive);
@@ -3884,6 +3604,22 @@ function updateAiCorrectionUi(options = {}) {
     btn.classList.toggle("active", isAiActive);
     btn.setAttribute("aria-pressed", String(isAiActive));
   });
+
+  if (aiCorrectNoteToggleBtn) {
+    if (hasAi) {
+      aiCorrectNoteToggleBtn.classList.remove("hidden");
+      aiCorrectNoteToggleBtn.classList.toggle("is-placeholder", !canShowNote);
+      aiCorrectNoteToggleBtn.disabled = !canShowNote;
+      aiCorrectNoteToggleBtn.tabIndex = canShowNote ? 0 : -1;
+      aiCorrectNoteToggleBtn.setAttribute("aria-hidden", String(!canShowNote));
+    } else {
+      aiCorrectNoteToggleBtn.classList.add("hidden");
+      aiCorrectNoteToggleBtn.classList.remove("is-placeholder");
+      aiCorrectNoteToggleBtn.disabled = false;
+      aiCorrectNoteToggleBtn.tabIndex = 0;
+      aiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
+    }
+  }
 
   if (hasAi) {
     if (animateTabs) {
@@ -3902,16 +3638,15 @@ function updateAiCorrectionUi(options = {}) {
   }
 
   if (!aiCorrectAbortController) {
-    if (aiCorrectBtn) {
-      aiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIで構文補正";
-    }
+    setAiCorrectBtnLabel(hasAi ? "AI再補正" : "AI補正");
     if (treeAiCorrectBtn) {
       treeAiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIでツリー補正";
     }
   }
+  syncAiCorrectButtonAvailability();
 
-  if (aiCorrectNote) {
-    if (isAiActive && currentAiAnalysis.ai_correction) {
+  if (aiCorrectNote && aiCorrectNoteCollapse) {
+    if (canShowNote) {
       const aiInfo = currentAiAnalysis.ai_correction;
       const changed = Boolean(aiInfo.changed);
       const count = Array.isArray(aiInfo.applied_changes)
@@ -3953,9 +3688,11 @@ function updateAiCorrectionUi(options = {}) {
       if (aiCorrectNoteText) {
         aiCorrectNoteText.textContent = aiInfo.summary || "";
       }
-      aiCorrectNote.classList.remove("hidden");
+      aiCorrectNoteCollapse.classList.remove("hidden");
+      setAiNoteOpen(isAiNoteOpen);
     } else {
-      aiCorrectNote.classList.add("hidden");
+      setAiNoteOpen(false);
+      aiCorrectNoteCollapse.classList.add("hidden");
       if (aiCorrectNoteModel) {
         aiCorrectNoteModel.textContent = "";
         aiCorrectNoteModel.classList.remove("is-fallback");
@@ -3971,21 +3708,29 @@ function resetAiCorrectionState() {
   currentAiAnalysis = null;
   currentAnalysisSource = "base";
   currentInterpretationKey = "tough";
+  isAiNoteOpen = false;
   clearAiCorrectError();
   setAiCorrectLoadingVisible(false);
   aiSourceTabPill.reset();
   treeAiSourceTabPill.reset();
-  [aiSourceTabs, treeAiSourceTabs].forEach((tabsEl) => {
-    if (tabsEl) tabsEl.classList.add("hidden");
-  });
-  if (aiCorrectNote) aiCorrectNote.classList.add("hidden");
+  if (aiChunksControls) aiChunksControls.classList.add("hidden");
+  if (treeAiSourceTabs) treeAiSourceTabs.classList.add("hidden");
+  setAiNoteOpen(false);
+  if (aiCorrectNoteToggleBtn) {
+    aiCorrectNoteToggleBtn.classList.add("hidden");
+    aiCorrectNoteToggleBtn.classList.remove("is-placeholder");
+    aiCorrectNoteToggleBtn.disabled = false;
+    aiCorrectNoteToggleBtn.tabIndex = 0;
+    aiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
+  }
+  if (aiCorrectNoteCollapse) aiCorrectNoteCollapse.classList.add("hidden");
   if (aiCorrectNoteModel) {
     aiCorrectNoteModel.textContent = "";
     aiCorrectNoteModel.classList.remove("is-fallback");
     aiCorrectNoteModel.classList.add("hidden");
   }
   setAiCorrectControlsDisabled(false);
-  if (aiCorrectBtn) aiCorrectBtn.textContent = "AIで構文補正";
+  setAiCorrectBtnLabel("AI補正");
   if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AIでツリー補正";
 }
 
@@ -3996,6 +3741,9 @@ function switchAnalysisSource(targetSource) {
 
   clearAiCorrectError();
   currentAnalysisSource = targetSource;
+  if (targetSource === "base") {
+    isAiNoteOpen = false;
+  }
   updateAiCorrectionUi({ animateTabs: true });
   const targetData = targetSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
   renderEnglishAnalysisView(targetData, currentInterpretationKey, {
@@ -4013,6 +3761,7 @@ function switchAnalysisSource(targetSource) {
 
 async function runAiCorrection(triggerBtn = null) {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
+  if (isAiCorrectionBlockedByMode()) return;
 
   const token = sessionStorage.getItem("svocm_api_token");
   if (!token) {
@@ -4030,7 +3779,7 @@ async function runAiCorrection(triggerBtn = null) {
   clearAiCorrectError();
   setAiCorrectLoadingVisible(true);
   setAiCorrectControlsDisabled(true);
-  if (aiCorrectBtn) aiCorrectBtn.textContent = "補正中...";
+  setAiCorrectBtnLabel("補正中...");
   if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "補正中...";
   if (triggerBtn) triggerButtonBurst(triggerBtn);
 
@@ -4077,6 +3826,7 @@ async function runAiCorrection(triggerBtn = null) {
 
     currentAiAnalysis = data;
     currentAnalysisSource = "ai";
+    isAiNoteOpen = false;
     aiCorrectAbortController = null;
     setAiCorrectLoadingVisible(false);
     setAiCorrectControlsDisabled(false);
@@ -4143,13 +3893,15 @@ analyzeBtn.addEventListener("click", async () => {
     speechPlayer.setMode("chunk", { silent: true });
     speechPlayer.setPanelOpen(false, { silent: true });
   }
+  isSpeechPanelOpen = false;
+  isSpeechPlaybackActive = false;
+  setSpeechSettingsOpen(false);
   resetParagraphNavState();
-  setPrintPreviewMode(false);
   clearCrossHighlight();
   currentRenderedText = "";
-  currentRenderedInterpretationLabel = "";
+  currentRenderedPattern = "";
   currentRenderedTokens = [];
-  if (printViewBtn) printViewBtn.disabled = true;
+  syncPatternBadgeDisplay();
   enResult.classList.add("hidden");
   resetTranslationView();
   resetAiCorrectionState();
@@ -4306,17 +4058,13 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
   const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
 
   currentRenderedText = fullText || "";
-  currentRenderedInterpretationLabel = interpretationLabel || "";
+  currentRenderedPattern = viewData.pattern || "";
   currentRenderedTokens = clonedTokens;
-  if (printViewBtn) {
-    printViewBtn.disabled = !currentRenderedText;
-  }
-  updatePrintSummaryHeader();
   if (studyPlainSentence) {
     renderStudyPlainSentence(currentRenderedText, clonedTokens);
   }
 
-  document.getElementById("en-pattern").textContent = viewData.pattern;
+  syncPatternBadgeDisplay();
 
   // ⑤ 形式主語・真主語・形式目的語・真目的語の()付き表記および関係詞表記の適用
   annotateSpecialRolesAndRelatives(clonedChunks, clonedTokens, fullText);

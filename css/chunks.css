@@ -1,25 +1,145 @@
-/* 判定文型ヘッダー */
+/* 判定文型ヘッダー（左：判定文型ブロック / 右：2×2アイコンボタン） */
 .pattern-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 18px;
 }
 
-.pattern-badge {
+.pattern-header-main {
+    justify-self: start;
     display: inline-flex;
-    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    width: fit-content;
+    max-width: 100%;
+    min-width: 0;
+    padding: 8px 14px;
     background: var(--bg-subtle);
-    color: var(--text-primary);
     border: 1px solid var(--border-base);
-    border-left: 3.5px solid var(--text-secondary);
-    padding: 5px 14px;
-    border-radius: var(--radius-sm);
+    border-left: 4px solid var(--text-secondary);
+    border-radius: var(--radius-md);
+}
+
+.pattern-header-main .label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-subtle);
+    line-height: 1.2;
+}
+
+.pattern-badge {
+    display: block;
+    background: transparent;
+    color: var(--text-primary);
+    border: none;
+    padding: 0;
+    border-radius: 0;
     font-weight: 800;
-    font-size: 1.04rem;
+    font-size: 1.02rem;
     letter-spacing: 0.01em;
     line-height: 1.35;
+    word-break: break-word;
+}
+
+.chunk-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 138px);
+    grid-template-rows: repeat(2, 38px);
+    gap: 6px;
+    padding: 6px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
+    flex-shrink: 0;
+}
+
+.chunk-actions-grid .secondary-btn.chunk-grid-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.chunk-grid-btn-label {
+    white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+    .pattern-header {
+        gap: 8px;
+    }
+
+    .pattern-header-main {
+        padding: 6px 10px;
+        gap: 2px;
+    }
+
+    .pattern-header-main .label {
+        font-size: 0.68rem;
+    }
+
+    .pattern-badge {
+        font-size: 0.88rem;
+    }
+
+    .chunk-actions-grid {
+        grid-template-columns: repeat(2, 118px);
+        grid-template-rows: repeat(2, 34px);
+        gap: 5px;
+        padding: 5px;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn {
+        height: 34px;
+        padding: 0 7px;
+        gap: 4px;
+        font-size: 0.74rem;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
+        width: 13px;
+        height: 13px;
+    }
+}
+
+@media (max-width: 420px) {
+    .chunk-actions-grid {
+        grid-template-columns: repeat(2, 106px);
+        grid-template-rows: repeat(2, 33px);
+        gap: 4px;
+        padding: 4px;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn {
+        height: 33px;
+        padding: 0 6px;
+        gap: 3px;
+        font-size: 0.68rem;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
+        width: 12px;
+        height: 12px;
+    }
 }
 
 /* タフ文・形式主語などの解釈切り替えタブ */

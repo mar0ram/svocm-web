@@ -92,6 +92,48 @@ body.modal-open {
     white-space: nowrap;
 }
 
+.secondary-btn.header-example-book-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 13px;
+    margin-right: 0;
+    font-family: inherit;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    background: #fffbeb;
+    color: #b45309;
+    border-color: #fde68a;
+}
+
+.secondary-btn.header-example-book-btn:hover:not(:disabled) {
+    background: #fef3c7;
+    border-color: #f59e0b;
+    color: #92400e;
+}
+
+.header-badge-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #d97706;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.btn-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
 .status-badge {
     display: inline-flex;
     align-items: center;
