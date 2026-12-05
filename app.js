@@ -79,6 +79,19 @@ const paragraphPreviewBox = document.getElementById("paragraph-preview-box");
 const paragraphPreviewContent = document.getElementById("paragraph-preview-content");
 const paragraphMarkerToggleBtn = document.getElementById("paragraph-marker-toggle-btn");
 const paragraphMarkerLegend = document.getElementById("paragraph-marker-legend");
+const paragraphSpeechToggleBtn = document.getElementById("paragraph-speech-toggle-btn");
+const paragraphCorefToggleBtn = document.getElementById("paragraph-coref-toggle-btn");
+const paragraphSpeechBar = document.getElementById("paragraph-speech-bar");
+const paragraphSpeechPlayBtn = document.getElementById("paragraph-speech-play-btn");
+const paragraphSpeechStopBtn = document.getElementById("paragraph-speech-stop-btn");
+const paragraphSpeechStatusText = document.getElementById("paragraph-speech-status-text");
+const paragraphSpeechSettingsToggleBtn = document.getElementById("paragraph-speech-settings-toggle-btn");
+const paragraphSpeechSettingsCollapse = document.getElementById("paragraph-speech-settings-collapse");
+const paragraphSpeechRateSelect = document.getElementById("paragraph-speech-rate-select");
+const paragraphSpeechVoiceSelect = document.getElementById("paragraph-speech-voice-select");
+const paragraphSpeechLoopCb = document.getElementById("paragraph-speech-loop-cb");
+const chunkCorefSlot = document.getElementById("chunk-coref-slot");
+const paragraphCorefSlot = document.getElementById("paragraph-coref-slot");
 
 const studyModeBtn = document.getElementById("study-mode-btn");
 const studyModeBar = document.getElementById("study-mode-bar");
@@ -145,6 +158,11 @@ let speechPlayer = null;
 let activeSpeechChunk = null;
 let activeSpeechWordProgress = null;
 let activeSpeechStartTokenId = null;
+let paragraphSpeechPlayer = null;
+let isParagraphSpeechSettingsOpen = false;
+let isParagraphSpeechPanelOpen = false;
+let isParagraphSpeechPlaybackActive = false;
+let activeParagraphSpeechSentenceIndex = -1;
 
 const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
   buttonSelector: ".paragraph-tab-btn",
@@ -330,12 +348,20 @@ if (clearBtn) {
       speechPlayer.setMode("chunk", { silent: true });
       speechPlayer.setPanelOpen(false, { silent: true });
     }
+    if (paragraphSpeechPlayer) {
+      paragraphSpeechPlayer.setContent("", [], []);
+      paragraphSpeechPlayer.setPanelOpen(false, { silent: true });
+    }
     if (corefMap) {
       corefMap.reset();
     }
     isSpeechPanelOpen = false;
     isSpeechPlaybackActive = false;
     setSpeechSettingsOpen(false);
+    isParagraphSpeechPanelOpen = false;
+    isParagraphSpeechPlaybackActive = false;
+    setParagraphSpeechSettingsOpen(false);
+    clearParagraphSpeechHighlight();
     setStudyMode(false);
     setTreeFullscreen(false);
     clearCrossHighlight();
@@ -1217,7 +1243,7 @@ function initStudyModeControls() {
     studyAutoStartCb.addEventListener("change", () => {
       try {
         localStorage.setItem(STUDY_AUTO_START_KEY, studyAutoStartCb.checked ? "1" : "0");
-      } catch (_) {}
+      } catch (_) { }
     });
   }
 
@@ -1635,17 +1661,23 @@ speechPlayer = initSpeechPlayer({
   onPanelOpenChange: (open) => {
     isSpeechPanelOpen = Boolean(open);
     if (open) {
+      if (paragraphSpeechPlayer && paragraphSpeechPlayer.isPanelOpen()) {
+        paragraphSpeechPlayer.setPanelOpen(false, { silent: true });
+        isParagraphSpeechPanelOpen = false;
+        isParagraphSpeechPlaybackActive = false;
+        setParagraphSpeechSettingsOpen(false);
+        clearParagraphSpeechHighlight();
+      }
       if (isStudyModeActive) {
         setStudyMode(false);
       }
-      if (corefMap && corefMap.isPanelOpen()) {
+      if (corefMap && corefMap.isPanelOpen() && corefMap.getPanelHost() === "chunk") {
         corefMap.setPanelOpen(false, { silent: true });
       }
       if (speechSettingsCollapse) {
         speechSettingsCollapse.classList.remove("hidden");
       }
       setSpeechSettingsOpen(false);
-      triggerButtonBurst(speechToggleBtn);
       if (
         activeHighlightIds.length > 0 &&
         speechPlayer &&
@@ -1657,6 +1689,124 @@ speechPlayer = initSpeechPlayer({
       setSpeechSettingsOpen(false);
     }
     syncAiCorrectButtonAvailability();
+  }
+});
+
+function clearParagraphSpeechHighlight() {
+  activeParagraphSpeechSentenceIndex = -1;
+  document
+    .querySelectorAll(
+      "#paragraph-preview-content .paragraph-preview-sentence.is-paragraph-speech-active, #paragraph-sentence-tabs .paragraph-tab-btn.is-paragraph-speech-active"
+    )
+    .forEach((el) => {
+      el.classList.remove("is-paragraph-speech-active");
+    });
+}
+
+function applyParagraphSpeechHighlight(sentenceIndex) {
+  clearParagraphSpeechHighlight();
+  if (!Number.isInteger(sentenceIndex) || sentenceIndex < 0) return;
+  activeParagraphSpeechSentenceIndex = sentenceIndex;
+
+  if (paragraphPreviewContent) {
+    const sentSpan = paragraphPreviewContent.querySelector(
+      `.paragraph-preview-sentence[data-index="${sentenceIndex}"]`
+    );
+    if (sentSpan) {
+      sentSpan.classList.add("is-paragraph-speech-active");
+    }
+  }
+  if (paragraphSentenceTabs) {
+    const tabBtn = paragraphSentenceTabs.querySelector(
+      `.paragraph-tab-btn[data-index="${sentenceIndex}"]`
+    );
+    if (tabBtn) {
+      tabBtn.classList.add("is-paragraph-speech-active");
+    }
+  }
+}
+
+function setParagraphSpeechSettingsOpen(open) {
+  isParagraphSpeechSettingsOpen = Boolean(open);
+  if (paragraphSpeechSettingsCollapse) {
+    if (isParagraphSpeechSettingsOpen) {
+      paragraphSpeechSettingsCollapse.classList.remove("hidden");
+      void paragraphSpeechSettingsCollapse.offsetHeight;
+    }
+    paragraphSpeechSettingsCollapse.classList.toggle("is-open", isParagraphSpeechSettingsOpen);
+    paragraphSpeechSettingsCollapse.setAttribute(
+      "aria-hidden",
+      String(!isParagraphSpeechSettingsOpen)
+    );
+  }
+  if (paragraphSpeechSettingsToggleBtn) {
+    paragraphSpeechSettingsToggleBtn.classList.toggle("is-open", isParagraphSpeechSettingsOpen);
+    paragraphSpeechSettingsToggleBtn.setAttribute(
+      "aria-expanded",
+      String(isParagraphSpeechSettingsOpen)
+    );
+  }
+}
+
+if (paragraphSpeechSettingsToggleBtn) {
+  paragraphSpeechSettingsToggleBtn.addEventListener("click", () => {
+    setParagraphSpeechSettingsOpen(!isParagraphSpeechSettingsOpen);
+  });
+}
+
+paragraphSpeechPlayer = initSpeechPlayer({
+  toggleBtn: paragraphSpeechToggleBtn,
+  panelEl: paragraphSpeechBar,
+  playBtn: paragraphSpeechPlayBtn,
+  stopBtn: paragraphSpeechStopBtn,
+  rateSelect: paragraphSpeechRateSelect,
+  voiceSelect: paragraphSpeechVoiceSelect,
+  loopCheckbox: paragraphSpeechLoopCb,
+  statusEl: paragraphSpeechStatusText,
+  apiBaseUrl: API_BASE_URL,
+  segmentUnit: "sentence",
+  fixedPauseMs: 350,
+  getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
+  onAuthRequired: () => {
+    sessionStorage.removeItem("svocm_api_token");
+    if (authModal) authModal.classList.remove("hidden");
+  },
+  onActiveChunkChange: (chunkInfo) => {
+    if (chunkInfo && Number.isInteger(chunkInfo.index)) {
+      applyParagraphSpeechHighlight(chunkInfo.index);
+    } else {
+      clearParagraphSpeechHighlight();
+    }
+  },
+  onPlayStateChange: (playing, state) => {
+    isParagraphSpeechPlaybackActive = Boolean(
+      playing || state === "paused" || state === "loading"
+    );
+    if (playing && speechPlayer && speechPlayer.isPlaying()) {
+      speechPlayer.stop();
+    }
+    if (!playing && state !== "paused") {
+      clearParagraphSpeechHighlight();
+    }
+  },
+  onPanelOpenChange: (open) => {
+    isParagraphSpeechPanelOpen = Boolean(open);
+    if (open) {
+      if (speechPlayer && speechPlayer.isPanelOpen()) {
+        speechPlayer.setPanelOpen(false, { silent: true });
+        isSpeechPanelOpen = false;
+        isSpeechPlaybackActive = false;
+        setSpeechSettingsOpen(false);
+        syncAiCorrectButtonAvailability();
+      }
+      if (paragraphSpeechSettingsCollapse) {
+        paragraphSpeechSettingsCollapse.classList.remove("hidden");
+      }
+      setParagraphSpeechSettingsOpen(false);
+    } else {
+      setParagraphSpeechSettingsOpen(false);
+      clearParagraphSpeechHighlight();
+    }
   }
 });
 
@@ -1683,17 +1833,24 @@ if (speechSettingsToggleBtn) {
 }
 
 function syncCorefToggleAvailability() {
-  if (!corefToggleBtn) return;
   const blockedByStudy = isStudyModeActive && currentStudyStep <= 2;
-  const disabled = !currentRenderedText || blockedByStudy;
-  corefToggleBtn.disabled = disabled;
-  corefToggleBtn.title = blockedByStudy
-    ? "精読テストのStep 1・2では指示語照応を使用できません"
-    : "指示語・代名詞の照応（何を指すか）を表示";
+  if (corefToggleBtn) {
+    const disabled = !currentRenderedText || blockedByStudy;
+    corefToggleBtn.disabled = disabled;
+    corefToggleBtn.title = blockedByStudy
+      ? "精読テストのStep 1・2では指示語照応を使用できません"
+      : "指示語・代名詞の照応（何を指すか）を表示";
+  }
+  if (paragraphCorefToggleBtn) {
+    paragraphCorefToggleBtn.disabled = paragraphSentences.length < 2;
+  }
 }
 
 corefMap = initCorefMap({
   toggleBtn: corefToggleBtn,
+  paragraphToggleBtn: paragraphCorefToggleBtn,
+  chunkSlotEl: chunkCorefSlot,
+  paragraphSlotEl: paragraphCorefSlot,
   apiBaseUrl: API_BASE_URL,
   getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
   onAuthError: () => {
@@ -1704,16 +1861,22 @@ corefMap = initCorefMap({
     serverStatus.className = "status-badge online";
     statusText.textContent = "サーバー準備完了";
   },
-  onPanelOpenChange: (open) => {
+  onPanelOpenChange: (open, info = {}) => {
+    const host = info && info.host ? info.host : "chunk";
     if (open) {
-      if (speechPlayer && speechPlayer.isPanelOpen()) {
-        speechPlayer.setPanelOpen(false, { silent: true });
-        isSpeechPanelOpen = false;
-        setSpeechSettingsOpen(false);
-        syncAiCorrectButtonAvailability();
+      if (host === "paragraph") {
+        if (!isParagraphPreviewOpen && paragraphSentences.length >= 2) {
+          setParagraphPreviewOpen(true);
+        }
+      } else {
+        if (speechPlayer && speechPlayer.isPanelOpen()) {
+          speechPlayer.setPanelOpen(false, { silent: true });
+          isSpeechPanelOpen = false;
+          setSpeechSettingsOpen(false);
+          syncAiCorrectButtonAvailability();
+        }
+        clearCrossHighlight();
       }
-      clearCrossHighlight();
-      triggerButtonBurst(corefToggleBtn);
     }
   },
   onJumpToSentence: (targetIndex) => {
@@ -1865,7 +2028,7 @@ function setParagraphMarkersEnabled(enabled, options = {}) {
         DISCOURSE_MARKER_STORAGE_KEY,
         isParagraphMarkersEnabled ? "1" : "0"
       );
-    } catch (_) {}
+    } catch (_) { }
   }
   syncParagraphMarkerToggleUi();
   refreshAllParagraphPreviewMarkers();
@@ -1892,9 +2055,6 @@ function setParagraphPreviewOpen(open) {
   }
   if (paragraphPreviewToggleBtn) {
     paragraphPreviewToggleBtn.classList.toggle("is-active", isParagraphPreviewOpen);
-    paragraphPreviewToggleBtn.textContent = isParagraphPreviewOpen
-      ? "全文プレビュー ▲"
-      : "全文プレビュー ▼";
     paragraphPreviewToggleBtn.setAttribute("aria-expanded", String(isParagraphPreviewOpen));
   }
 }
@@ -1902,6 +2062,14 @@ function setParagraphPreviewOpen(open) {
 function resetParagraphNavState() {
   paragraphSessionId += 1;
   abortActiveParagraphAnalyze();
+  if (paragraphSpeechPlayer) {
+    paragraphSpeechPlayer.setContent("", [], []);
+    paragraphSpeechPlayer.setPanelOpen(false, { silent: true });
+  }
+  isParagraphSpeechPanelOpen = false;
+  isParagraphSpeechPlaybackActive = false;
+  setParagraphSpeechSettingsOpen(false);
+  clearParagraphSpeechHighlight();
   paragraphSentences = [];
   paragraphBlocks = [];
   currentParagraphIndex = 0;
@@ -2200,7 +2368,7 @@ function initParagraphNavControls() {
     } else if (saved === "1") {
       isParagraphMarkersEnabled = true;
     }
-  } catch (_) {}
+  } catch (_) { }
   syncParagraphMarkerToggleUi();
 
   if (paragraphMarkerToggleBtn) {
@@ -2831,9 +2999,9 @@ function buildMergedTranslationLeafNode(units, tokens) {
   const text =
     tokenIds.length > 0
       ? joinChunkSpanText(
-          [{ start: tokenIds[0], end: tokenIds[tokenIds.length - 1] }],
-          tokens
-        ) || units.map((u) => u.text).join(" ")
+        [{ start: tokenIds[0], end: tokenIds[tokenIds.length - 1] }],
+        tokens
+      ) || units.map((u) => u.text).join(" ")
       : units.map((u) => u.text).join(" ");
   const compactRole = buildCompactTranslationBufferRole(units);
 
@@ -4175,10 +4343,14 @@ analyzeBtn.addEventListener("click", async () => {
     return;
   }
 
- if (speechPlayer) {
+  if (speechPlayer) {
     speechPlayer.stop();
     speechPlayer.setMode("chunk", { silent: true });
     speechPlayer.setPanelOpen(false, { silent: true });
+  }
+  if (paragraphSpeechPlayer) {
+    paragraphSpeechPlayer.stop();
+    paragraphSpeechPlayer.setPanelOpen(false, { silent: true });
   }
   if (corefMap) {
     corefMap.reset();
@@ -4186,6 +4358,10 @@ analyzeBtn.addEventListener("click", async () => {
   isSpeechPanelOpen = false;
   isSpeechPlaybackActive = false;
   setSpeechSettingsOpen(false);
+  isParagraphSpeechPanelOpen = false;
+  isParagraphSpeechPlaybackActive = false;
+  setParagraphSpeechSettingsOpen(false);
+  clearParagraphSpeechHighlight();
   resetParagraphNavState();
   clearCrossHighlight();
   currentRenderedText = "";
@@ -4256,6 +4432,16 @@ analyzeBtn.addEventListener("click", async () => {
         analysisSource: "base",
         interpretationKey: "tough"
       });
+      if (paragraphSpeechPlayer) {
+        const paraSegments = targetSentences.map((sentence, idx) => ({
+          index: idx,
+          text: sentence,
+          tokenIds: [],
+          topChunkIndices: [],
+          words: []
+        }));
+        paragraphSpeechPlayer.setContent(targetSentences.join(" "), paraSegments, []);
+      }
       renderParagraphNavTabsAndPreview();
       if (paragraphNavBar) paragraphNavBar.classList.remove("hidden");
     }
@@ -4325,7 +4511,10 @@ function restoreExpandedChunkStates(chunksContainer, expandedStates) {
       const toggleBtn = box.querySelector(":scope > .chunk-nested-header .chunk-toggle-btn");
       if (subContainer) subContainer.classList.remove("hidden");
       if (toggleBtn) {
-        toggleBtn.textContent = "閉じる ▲";
+        const toggleLabel = toggleBtn.querySelector(".chunk-toggle-label");
+        if (toggleLabel) {
+          toggleLabel.textContent = "閉じる";
+        }
         toggleBtn.setAttribute("aria-expanded", "true");
       }
     }

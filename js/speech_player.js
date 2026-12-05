@@ -281,6 +281,8 @@ export function initSpeechPlayer(options = {}) {
         loopCheckbox,
         statusEl,
         apiBaseUrl = "",
+        segmentUnit = "chunk",
+        fixedPauseMs = null,
         getAuthToken,
         onAuthRequired,
         onActiveChunkChange,
@@ -307,15 +309,92 @@ export function initSpeechPlayer(options = {}) {
 
     const synth = isWebSpeechSupported ? window.speechSynthesis : null;
     const settings = loadSpeechSettings();
+    const isSentenceUnit = segmentUnit === "sentence";
+    const resolvedFixedPauseMs =
+        typeof fixedPauseMs === "number" && Number.isFinite(fixedPauseMs) && fixedPauseMs >= 0
+            ? fixedPauseMs
+            : null;
+
+    function getEffectivePauseMs() {
+        return resolvedFixedPauseMs !== null ? resolvedFixedPauseMs : settings.pauseMs;
+    }
+
+    function persistSpeechSettings() {
+        if (resolvedFixedPauseMs !== null) {
+            const latest = loadSpeechSettings();
+            settings.pauseMs = latest.pauseMs;
+        }
+        saveSpeechSettings(settings);
+    }
+
+    function syncSettingsFromStorage() {
+        const latest = loadSpeechSettings();
+        settings.rate = latest.rate;
+        settings.voiceURI = latest.voiceURI;
+        settings.backendVoiceId = latest.backendVoiceId;
+        settings.loop = latest.loop;
+        if (resolvedFixedPauseMs === null) {
+            settings.pauseMs = latest.pauseMs;
+            if (pauseSelect) {
+                pauseSelect.value = String(settings.pauseMs);
+            }
+        }
+        if (rateSelect) {
+            rateSelect.value = String(settings.rate);
+        }
+        if (voiceSelect) {
+            const targetVoice = isBackendTtsEnabled
+                ? resolveBackendVoiceId()
+                : settings.voiceURI;
+            if (targetVoice) {
+                voiceSelect.value = targetVoice;
+            }
+        }
+        if (loopCheckbox) {
+            loopCheckbox.checked = settings.loop;
+        }
+    }
+
+    function formatIdleStatus() {
+        if (!isSupported) {
+            return "このブラウザは音声読み上げに対応していません";
+        }
+        if (chunks.length > 0) {
+            return isSentenceUnit
+                ? `待機中（全${chunks.length}文）`
+                : `待機中（${chunks.length}チャンク）`;
+        }
+        return "待機中";
+    }
+
+    function formatPlayingSegmentStatus(index, total) {
+        return isSentenceUnit
+            ? `${index + 1} / ${total} 文目を再生中`
+            : `チャンク ${index + 1} / ${total} を再生中`;
+    }
+
+    function formatPausedSegmentStatus(index, total) {
+        return isSentenceUnit
+            ? `一時停止中（${index + 1} / ${total} 文目）`
+            : `一時停止中（チャンク ${index + 1} / ${total}）`;
+    }
+
+    function formatPauseBetweenStatus(nextIndex, total) {
+        return isSentenceUnit
+            ? `次の文へ（${nextIndex + 1} / ${total} 文目）`
+            : `ポーズ中（次: ${nextIndex + 1} / ${total}）`;
+    }
 
     const resolvedModeTabsEl =
         modeTabsEl ||
         (modeChunkBtn ? modeChunkBtn.parentElement : null) ||
         (modeFullBtn ? modeFullBtn.parentElement : null);
-    const modeTabPill = createSlidingTabPill(resolvedModeTabsEl, {
-        buttonSelector: ".speech-mode-btn",
-        activeClass: "active"
-    });
+    const modeTabPill = resolvedModeTabsEl
+        ? createSlidingTabPill(resolvedModeTabsEl, {
+            buttonSelector: ".speech-mode-btn",
+            activeClass: "active"
+        })
+        : { sync: () => { }, reset: () => { } };
     const fuseProgressEl = playBtn
         ? playBtn.querySelector(".speech-fuse-progress")
         : null;
@@ -573,7 +652,7 @@ export function initSpeechPlayer(options = {}) {
         if (!Array.isArray(audioSegments) || audioSegments.length === 0) return 0;
         const safeRate = getSafePlaybackRate();
         const isChunkMode = mode === "chunk";
-        const pauseMs = isChunkMode ? Math.max(0, Number(settings.pauseMs) || 0) : 0;
+        const pauseMs = isChunkMode ? Math.max(0, Number(getEffectivePauseMs()) || 0) : 0;
 
         let totalMs = 0;
         let prefixMs = 0;
@@ -609,7 +688,7 @@ export function initSpeechPlayer(options = {}) {
 
     function startPauseFuseLoop(audioSegments, completedIndex, mode, activeSession) {
         clearPauseProgressRaf();
-        const pauseDuration = Math.max(0, Number(settings.pauseMs) || 0);
+        const pauseDuration = Math.max(0, Number(getEffectivePauseMs()) || 0);
         if (pauseDuration <= 0 || !Array.isArray(audioSegments) || audioSegments.length === 0) {
             return;
         }
@@ -914,7 +993,7 @@ export function initSpeechPlayer(options = {}) {
         updateControlsUi();
         if (!clearOptions.silent) {
             if (playbackState === "idle") {
-                updateStatus(chunks.length > 0 ? `待機中（${chunks.length}チャンク）` : "待機中");
+                updateStatus(formatIdleStatus());
             }
             notifyStartTokenChange();
         }
@@ -1349,10 +1428,8 @@ export function initSpeechPlayer(options = {}) {
             } else if (startTokenId !== null) {
                 const preview = buildStartPreviewText(startTokenId);
                 updateStatus(preview ? `待機中（開始位置: "${preview}"）` : "待機中");
-            } else if (chunks.length > 0) {
-                updateStatus(`待機中（${chunks.length}チャンク）`);
             } else {
-                updateStatus("待機中");
+                updateStatus(formatIdleStatus());
             }
         }
         if (wasActive) {
@@ -1395,7 +1472,7 @@ export function initSpeechPlayer(options = {}) {
             updateControlsUi();
             updateStatus(
                 run.mode === "chunk" && activeChunkIndex >= 0
-                    ? `一時停止中（チャンク ${activeChunkIndex + 1} / ${chunks.length}）`
+                    ? formatPausedSegmentStatus(activeChunkIndex, chunks.length)
                     : "一時停止中"
             );
             notifyPlayState(false, "paused");
@@ -1426,7 +1503,7 @@ export function initSpeechPlayer(options = {}) {
         updateControlsUi();
         updateStatus(
             effectiveMode === "chunk" && activeChunkIndex >= 0
-                ? `一時停止中（チャンク ${activeChunkIndex + 1} / ${chunks.length}）`
+                ? formatPausedSegmentStatus(activeChunkIndex, chunks.length)
                 : "一時停止中"
         );
         notifyPlayState(false, "paused");
@@ -1495,7 +1572,7 @@ export function initSpeechPlayer(options = {}) {
                 completedTokenIds.clear();
                 notifyActiveChunk(null);
                 notifyWordProgress(null);
-                const loopDelay = Math.max(400, settings.pauseMs);
+                const loopDelay = Math.max(400, getEffectivePauseMs());
                 updateStatus("先頭から繰り返します...");
                 pauseTimerId = setTimeout(() => {
                     pauseTimerId = null;
@@ -1511,7 +1588,7 @@ export function initSpeechPlayer(options = {}) {
         const chunk = chunks[index];
         activeChunkIndex = index;
         notifyActiveChunk(chunk);
-        updateStatus(`チャンク ${index + 1} / ${chunks.length} を再生中`);
+        updateStatus(formatPlayingSegmentStatus(index, chunks.length));
 
         const sliced = sliceTextAndWordsFromIndex(chunk.text, chunk.words, startWordIdx);
         if (startWordIdx > 0 && Array.isArray(chunk.words)) {
@@ -1532,12 +1609,13 @@ export function initSpeechPlayer(options = {}) {
                 chunk.tokenIds.forEach((id) => completedTokenIds.add(id));
             }
             const nextIndex = index + 1;
+            const effPauseMs = getEffectivePauseMs();
             if (nextIndex >= chunks.length) {
                 if (settings.loop) {
                     completedTokenIds.clear();
                     notifyActiveChunk(null);
                     notifyWordProgress(null);
-                    const loopDelay = Math.max(500, settings.pauseMs);
+                    const loopDelay = Math.max(500, effPauseMs);
                     updateStatus("先頭から繰り返します...");
                     pauseTimerId = setTimeout(() => {
                         pauseTimerId = null;
@@ -1550,14 +1628,14 @@ export function initSpeechPlayer(options = {}) {
                 return;
             }
 
-            if (settings.pauseMs > 0) {
+            if (effPauseMs > 0) {
                 emitWordProgress(null, [], chunk, "chunk");
-                updateStatus(`ポーズ中（次: ${nextIndex + 1} / ${chunks.length}）`);
+                updateStatus(formatPauseBetweenStatus(nextIndex, chunks.length));
                 pauseTimerId = setTimeout(() => {
                     pauseTimerId = null;
                     if (activeSession !== sessionId) return;
                     speakChunkAt(nextIndex, activeSession);
-                }, settings.pauseMs);
+                }, effPauseMs);
             } else {
                 speakChunkAt(nextIndex, activeSession);
             }
@@ -1706,7 +1784,7 @@ export function initSpeechPlayer(options = {}) {
                 notifyActiveChunk(null);
                 notifyWordProgress(null);
                 setFuseProgress(100, true);
-                const loopDelay = isChunkMode ? Math.max(400, settings.pauseMs) : 700;
+                const loopDelay = isChunkMode ? Math.max(400, getEffectivePauseMs()) : 700;
                 updateStatus("先頭から繰り返します...");
                 activeBackendRun = {
                     mode,
@@ -1771,7 +1849,7 @@ export function initSpeechPlayer(options = {}) {
         if (isChunkMode) {
             activeChunkIndex = index;
             notifyActiveChunk(chunkObj);
-            updateStatus(`チャンク ${index + 1} / ${total} を再生中`);
+            updateStatus(formatPlayingSegmentStatus(index, total));
         } else {
             activeChunkIndex = -1;
             completedTokenIds.clear();
@@ -1870,13 +1948,14 @@ export function initSpeechPlayer(options = {}) {
             }
 
             const nextIndex = index + 1;
+            const effPauseMs = getEffectivePauseMs();
             if (nextIndex >= total) {
                 setFuseProgress(100, true);
                 if (settings.loop) {
                     completedTokenIds.clear();
                     notifyActiveChunk(null);
                     notifyWordProgress(null);
-                    const loopDelay = isChunkMode ? Math.max(500, settings.pauseMs) : 700;
+                    const loopDelay = isChunkMode ? Math.max(500, effPauseMs) : 700;
                     updateStatus("先頭から繰り返します...");
                     activeBackendRun = {
                         mode,
@@ -1898,9 +1977,9 @@ export function initSpeechPlayer(options = {}) {
                 return;
             }
 
-            if (isChunkMode && settings.pauseMs > 0) {
+            if (isChunkMode && effPauseMs > 0) {
                 emitWordProgress(null, [], chunkObj, mode);
-                updateStatus(`ポーズ中（次: ${nextIndex + 1} / ${total}）`);
+                updateStatus(formatPauseBetweenStatus(nextIndex, total));
                 activeBackendRun = {
                     mode,
                     audioSegments,
@@ -1914,7 +1993,7 @@ export function initSpeechPlayer(options = {}) {
                     clearPauseProgressRaf();
                     if (activeSession !== sessionId) return;
                     playBackendSegmentAt(nextIndex, audioSegments, mode, activeSession, null, 0);
-                }, settings.pauseMs);
+                }, effPauseMs);
                 startPauseFuseLoop(audioSegments, index, mode, activeSession);
             } else {
                 playBackendSegmentAt(nextIndex, audioSegments, mode, activeSession, null, 0);
@@ -2262,21 +2341,17 @@ export function initSpeechPlayer(options = {}) {
         startTokenId = null;
         startTokenSource = null;
         settings.mode = DEFAULT_SETTINGS.mode;
-        settings.pauseMs = DEFAULT_SETTINGS.pauseMs;
-        if (pauseSelect) {
-            pauseSelect.value = String(settings.pauseMs);
+        if (resolvedFixedPauseMs === null) {
+            settings.pauseMs = DEFAULT_SETTINGS.pauseMs;
+            if (pauseSelect) {
+                pauseSelect.value = String(settings.pauseMs);
+            }
+            saveSpeechSettings(settings);
         }
-        saveSpeechSettings(settings);
         stop({ silent: true });
         notifyStartTokenChange();
         modeTabPill.reset();
-        if (!isSupported) {
-            updateStatus("このブラウザは音声読み上げに対応していません");
-        } else if (chunks.length > 0) {
-            updateStatus(`待機中（${chunks.length}チャンク）`);
-        } else {
-            updateStatus("待機中");
-        }
+        updateStatus(formatIdleStatus());
     }
 
     function schedulePrefetchCurrentTts(delayMs = 250) {
@@ -2293,7 +2368,9 @@ export function initSpeechPlayer(options = {}) {
         const nextOpen = Boolean(open);
         if (isPanelOpen === nextOpen) return;
         isPanelOpen = nextOpen;
-        if (!isPanelOpen) {
+        if (isPanelOpen) {
+            syncSettingsFromStorage();
+        } else {
             resetPanelDefaultsExceptKeepSettings();
         }
         updateControlsUi();
@@ -2320,7 +2397,7 @@ export function initSpeechPlayer(options = {}) {
                 ? lastActiveTokenId
                 : null;
         settings.mode = normalized;
-        saveSpeechSettings(settings);
+        persistSpeechSettings();
         if (prevState === "paused") {
             stop({ silent: true });
         }
@@ -2376,13 +2453,7 @@ export function initSpeechPlayer(options = {}) {
         notifyPickModeChange();
         notifyStartTokenChange();
         updateControlsUi();
-        if (!isSupported) {
-            updateStatus("このブラウザは音声読み上げに対応していません");
-        } else if (chunks.length > 0) {
-            updateStatus(`待機中（${chunks.length}チャンク）`);
-        } else {
-            updateStatus("待機中");
-        }
+        updateStatus(formatIdleStatus());
     }
 
     // 初期値のUI反映
@@ -2458,7 +2529,7 @@ export function initSpeechPlayer(options = {}) {
             const val = Number(rateSelect.value);
             if (Number.isFinite(val)) {
                 settings.rate = val;
-                saveSpeechSettings(settings);
+                persistSpeechSettings();
                 if (playbackState === "playing") {
                     if (isUsingBackendAudio) {
                         applyWebAudioPlaybackRate();
@@ -2493,7 +2564,7 @@ export function initSpeechPlayer(options = {}) {
             } else {
                 settings.voiceURI = voiceSelect.value || "";
             }
-            saveSpeechSettings(settings);
+            persistSpeechSettings();
             if (playbackState === "playing" || playbackState === "loading") {
                 startPlayback(
                     Number.isInteger(lastActiveTokenId)
@@ -2509,7 +2580,7 @@ export function initSpeechPlayer(options = {}) {
     if (loopCheckbox) {
         loopCheckbox.addEventListener("change", () => {
             settings.loop = Boolean(loopCheckbox.checked);
-            saveSpeechSettings(settings);
+            persistSpeechSettings();
         });
     }
 

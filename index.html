@@ -81,15 +81,117 @@
             <span id="paragraph-position-badge" class="paragraph-position-badge">1 / 1 文目</span>
             <span id="paragraph-loading-badge" class="paragraph-loading-badge hidden" role="status" aria-live="polite">解析中...</span>
           </div>
-          <div class="paragraph-nav-actions">
-            <button id="paragraph-preview-toggle-btn" class="secondary-btn paragraph-nav-btn" type="button" aria-expanded="false" aria-controls="paragraph-preview-box">全文プレビュー ▼</button>
-            <button id="paragraph-prev-btn" class="secondary-btn paragraph-nav-btn" type="button" disabled>← 前の文</button>
-            <button id="paragraph-next-btn" class="secondary-btn paragraph-nav-btn" type="button">次の文 →</button>
+          <div class="paragraph-tool-actions" role="group" aria-label="パラグラフ全体ツール">
+            <button id="paragraph-speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="paragraph-speech-bar" title="パラグラフ全文の音声読み上げパネルを開閉">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+              </svg>
+              <span class="chunk-grid-btn-label">音声読み上げ</span>
+            </button>
+            <button id="paragraph-coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="パラグラフ全体の指示語・代名詞の照応を表示">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+              <span class="chunk-grid-btn-label">指示語照応</span>
+            </button>
           </div>
+        </div>
+
+        <div class="paragraph-nav-actions">
+          <button id="paragraph-preview-toggle-btn" class="secondary-btn paragraph-nav-btn" type="button" aria-expanded="false" aria-controls="paragraph-preview-box">
+            <span>全文プレビュー</span>
+            <svg class="paragraph-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+          <button id="paragraph-prev-btn" class="secondary-btn paragraph-nav-btn" type="button" disabled>
+            <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12"></line>
+              <polyline points="12 19 5 12 12 5"></polyline>
+            </svg>
+            <span>前の文</span>
+          </button>
+          <button id="paragraph-next-btn" class="secondary-btn paragraph-nav-btn" type="button">
+            <span>次の文</span>
+            <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
         </div>
 
         <div class="paragraph-tabs-scroll">
           <div id="paragraph-sentence-tabs" class="paragraph-sentence-tabs" role="tablist" aria-label="文の選択"></div>
+        </div>
+
+        <!-- パラグラフ全文 音声読み上げ操作バー -->
+        <div id="paragraph-speech-bar" class="speech-player-bar paragraph-speech-bar hidden" role="region" aria-label="パラグラフ全文の音声読み上げコントロール">
+          <div class="speech-player-top">
+            <div class="speech-player-primary">
+              <button id="paragraph-speech-play-btn" class="speech-icon-btn speech-play-btn" type="button" aria-label="全文を再生" title="全文を再生" aria-pressed="false">
+                <svg class="speech-fuse-svg" viewBox="0 0 38 38" aria-hidden="true">
+                  <rect class="speech-fuse-track" x="1.5" y="1.5" width="35" height="35" rx="8.5" ry="8.5" pathLength="100"></rect>
+                  <rect class="speech-fuse-progress" x="1.5" y="1.5" width="35" height="35" rx="8.5" ry="8.5" pathLength="100"></rect>
+                </svg>
+                <svg class="speech-icon speech-icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 5.75v12.5a1 1 0 0 0 1.52.85l10.2-6.25a1 1 0 0 0 0-1.7L9.52 4.9A1 1 0 0 0 8 5.75Z"></path>
+                </svg>
+                <svg class="speech-icon speech-icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect>
+                  <rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect>
+                </svg>
+                <span class="speech-btn-spinner" aria-hidden="true"></span>
+              </button>
+              <button id="paragraph-speech-stop-btn" class="speech-icon-btn speech-stop-btn" type="button" aria-label="停止" title="停止" disabled>
+                <svg class="speech-icon speech-icon-stop" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2.2"></rect>
+                </svg>
+              </button>
+              <span class="paragraph-speech-mode-badge">全文連続読み上げ</span>
+            </div>
+            <div class="speech-player-top-right">
+              <span id="paragraph-speech-status-text" class="speech-status-text" role="status" aria-live="polite">待機中</span>
+              <button id="paragraph-speech-settings-toggle-btn" class="speech-settings-toggle-btn" type="button" aria-expanded="false" aria-controls="paragraph-speech-settings-collapse" title="速度・音声・ループの設定を開閉">
+                <span>設定</span>
+                <svg class="speech-settings-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div id="paragraph-speech-settings-collapse" class="speech-settings-collapse hidden" aria-hidden="true">
+            <div class="speech-settings-collapse-inner">
+              <div class="speech-settings-collapse-content">
+                <div class="speech-player-controls">
+                  <label class="speech-control-group">
+                    <span class="speech-control-label">速度</span>
+                    <select id="paragraph-speech-rate-select" class="speech-select">
+                      <option value="0.7">0.7x</option>
+                      <option value="0.8">0.8x</option>
+                      <option value="0.9">0.9x</option>
+                      <option value="1" selected>1.0x</option>
+                      <option value="1.1">1.1x</option>
+                      <option value="1.2">1.2x</option>
+                      <option value="1.3">1.3x</option>
+                    </select>
+                  </label>
+                  <label class="speech-control-group speech-voice-group">
+                    <span class="speech-control-label">音声</span>
+                    <select id="paragraph-speech-voice-select" class="speech-select speech-voice-select">
+                      <option value="">英語ボイス読み込み中...</option>
+                    </select>
+                  </label>
+                  <label class="speech-loop-label">
+                    <input type="checkbox" id="paragraph-speech-loop-cb">
+                    <span>ループ</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="paragraph-preview-box" class="paragraph-preview-box hidden">
@@ -106,6 +208,8 @@
           </div>
           <div id="paragraph-preview-content" class="paragraph-preview-content"></div>
         </div>
+
+        <div id="paragraph-coref-slot" class="coref-panel-slot"></div>
       </div>
 
       <div id="en-chunks-card" class="card">
@@ -267,33 +371,32 @@
         </div>
 
         <!-- 指示語・代名詞の照応マップパネル -->
-        <div id="coref-map-panel" class="coref-map-panel hidden" role="region" aria-label="指示語・代名詞の照応マップ">
-          <div class="coref-panel-header">
-            <div class="coref-panel-title-group">
-              <span class="coref-panel-title">指示語・代名詞の照応マップ</span>
-              <span id="coref-count-badge" class="coref-count-badge hidden"></span>
-              <span id="coref-model-badge" class="api-model-badge hidden"></span>
+        <div id="chunk-coref-slot" class="coref-panel-slot">
+          <div id="coref-map-panel" class="coref-map-panel hidden" role="region" aria-label="指示語・代名詞の照応マップ">
+            <div class="coref-panel-header">
+              <div class="coref-panel-title-group">
+                <span class="coref-panel-title">指示語・代名詞の照応マップ</span>
+                <span id="coref-model-badge" class="api-model-badge hidden"></span>
+              </div>
+              <div class="coref-panel-actions">
+                <button id="coref-refresh-btn" class="text-btn coref-action-btn" type="button" title="AIで指示語照応を再解析">再解析</button>
+                <button id="coref-close-btn" class="text-btn coref-action-btn" type="button">閉じる</button>
+              </div>
             </div>
-            <div class="coref-panel-actions">
-              <button id="coref-refresh-btn" class="text-btn coref-action-btn" type="button" title="AIで指示語照応を再解析">再解析</button>
-              <button id="coref-close-btn" class="text-btn coref-action-btn" type="button">閉じる</button>
+
+            <div id="coref-error" class="error-box coref-error-box hidden"></div>
+
+            <div id="coref-loading" class="coref-loading hidden" role="status" aria-live="polite">
+              <div class="spinner coref-spinner"></div>
+              <p>AIが指示語・代名詞の指す内容を解析しています...</p>
             </div>
+
+            <ul id="coref-list" class="coref-list hidden"></ul>
+
+            <p id="coref-empty" class="coref-empty hidden"></p>
+
+            <div id="coref-non-referential" class="coref-non-referential hidden"></div>
           </div>
-
-          <div id="coref-error" class="error-box coref-error-box hidden"></div>
-
-          <div id="coref-loading" class="coref-loading hidden" role="status" aria-live="polite">
-            <div class="spinner coref-spinner"></div>
-            <p>AIが指示語・代名詞の指す内容を解析しています...</p>
-          </div>
-
-          <p id="coref-hint" class="coref-hint hidden">項目や本文中の番号付き語句をクリックすると、対応する指示語と指示対象が連動強調されます。</p>
-
-          <ul id="coref-list" class="coref-list hidden"></ul>
-
-          <p id="coref-empty" class="coref-empty hidden"></p>
-
-          <div id="coref-non-referential" class="coref-non-referential hidden"></div>
         </div>
 
         <div class="chunks-section-header">

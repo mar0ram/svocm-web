@@ -287,7 +287,18 @@ function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, a
     return chip;
 }
 
-// 修飾節・従属節の内部要素を、同じ節内の要素および並列要素同士が同じグレー（外側が濃いグレー、内側が薄いグレー）になるよう展開するヘルパー
+const CORE_COLORED_ROLES = new Set([
+    "S",
+    "V",
+    "VC",
+    "O",
+    "C",
+    "強調部分",
+    "同格",
+    "Conj"
+]);
+
+// 修飾節・従属節の内部要素を展開するヘルパー（入れ子内でもS/V/O/C/Conj等は役割カラーを維持）
 export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null, punctContext = null) {
     const coordGrayMap = computeCoordGroupGrayMap(subChunkList, currentGrayLevel);
 
@@ -330,7 +341,8 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const wrapInCoordBox = Boolean(itemBorderCls);
                 const targetContainer = wrapInCoordBox ? document.createElement("div") : container;
                 if (wrapInCoordBox) {
-                    targetContainer.className = `coord-block-group ${forceGrayScale ? headShadeClass : `role-${safeRole}`}${itemBorderSuffix}`;
+                    const useCoreColor = CORE_COLORED_ROLES.has(safeRole);
+                    targetContainer.className = `coord-block-group ${useCoreColor ? `role-${safeRole}` : headShadeClass}${itemBorderSuffix}`;
                     applyChunkHlAttrs(targetContainer, item, validTokenIds, "group");
                 }
                 let hasAppendedSub = false;
@@ -344,7 +356,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         targetContainer.appendChild(subSep);
                     }
                     if (isAdnominalHeadSubChunk(sub, item)) {
-                        const antColor = forceGrayScale ? headShadeClass : `role-${safeRole}`;
+                        const antColor = CORE_COLORED_ROLES.has(safeRole) ? `role-${safeRole}` : headShadeClass;
                         const antLabel = isRelMod
                             ? `${item.role} (先行詞)`
                             : (sub.appos_link
@@ -426,25 +438,23 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     container.appendChild(targetContainer);
                 }
             } else {
-                // 内側の入れ子節：主節骨格のSVOCブロックは外枠・バッジを骨格カラーにし、従属節内のS/O/C項ブロックや同格節・付加疑問節・挿入節等にも外枠ロールバッジを表示
+                // 内側の入れ子節：S/V/O/C等の主要役割は役割カラーを維持し、節種別がある修飾節にも外枠ラベルを表示
                 const subLv = clampGrayLevel(itemGrayLevel);
                 const isApposGroup = isAppositiveChunk(item);
+                const isCoreRoleGroup = CORE_COLORED_ROLES.has(safeRole);
                 const isMainSkeletonGroup =
                     !forceGrayScale &&
                     ["S", "V", "O", "C", "強調部分", "同格"].includes(safeRole);
                 const isNestedArgGroup =
                     ["S", "O", "C", "強調部分", "同格"].includes(safeRole);
-                const isNotableModClauseGroup = Boolean(
-                    item.clause_type &&
-                    /付加疑問|挿入|付帯状況|同格節|同格句|同格・敷衍|敷衍・独立節|文同格|関係詞節|接触節/.test(item.clause_type)
-                );
+                const isNotableModClauseGroup = Boolean(item.clause_type);
                 const allApposItems =
                     item.role === "同格" &&
                     item.sub_chunks.every((sc) => sc.role === "同格" || sc.role === "Conj");
                 const groupWrap = document.createElement("div");
                 if (isApposGroup) {
                     groupWrap.className = `mod-clause-group role-同格${itemBorderSuffix}`;
-                } else if (isMainSkeletonGroup) {
+                } else if (isCoreRoleGroup) {
                     groupWrap.className = `mod-clause-group role-${safeRole}${itemBorderSuffix}`;
                 } else {
                     groupWrap.className = `mod-clause-group m-shade-${subLv}${itemBorderSuffix}`;
@@ -467,17 +477,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
             }
         } else {
             const roleLabel = getChunkDisplayRoleText(item, true);
-            const isModRole =
-                safeRole === "M" ||
-                safeRole === "関係詞" ||
-                safeRole === "間接疑問" ||
-                safeRole === "前置詞" ||
-                safeRole === "to不定詞" ||
-                safeRole === "動名詞" ||
-                safeRole === "分詞";
             const colorClass = isAppositiveChunk(item)
                 ? "role-同格"
-                : (forceGrayScale || isModRole ? itemShadeClass : `role-${safeRole}`);
+                : (CORE_COLORED_ROLES.has(safeRole) ? `role-${safeRole}` : itemShadeClass);
             container.appendChild(
                 createInlineChunkChip(
                     decorateChunkTextWithPunct(item.text, item, validTokenIds, punctContext),
@@ -536,7 +538,12 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         headerDiv.innerHTML = `
       <span class="chunk-text">${escapeHtml(displayChunkText)}</span>
       <div class="chunk-header-actions">
-        <button type="button" class="chunk-toggle-btn" aria-expanded="false">表示 ▼</button>
+        <button type="button" class="chunk-toggle-btn" aria-expanded="false">
+          <span class="chunk-toggle-label">表示</span>
+          <svg class="chunk-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
         <span class="chunk-role">${escapeHtml(headerRoleLabel)}</span>
       </div>
     `;
@@ -648,9 +655,12 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         }
 
         const toggleBtn = headerDiv.querySelector(".chunk-toggle-btn");
+        const toggleLabel = toggleBtn.querySelector(".chunk-toggle-label");
         toggleBtn.addEventListener("click", () => {
             const isHidden = subContainer.classList.toggle("hidden");
-            toggleBtn.textContent = isHidden ? "表示 ▼" : "閉じる ▲";
+            if (toggleLabel) {
+                toggleLabel.textContent = isHidden ? "表示" : "閉じる";
+            }
             toggleBtn.setAttribute("aria-expanded", String(!isHidden));
         });
 

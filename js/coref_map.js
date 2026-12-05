@@ -221,9 +221,14 @@ function buildCorefTooltip(span) {
 
 export function initCorefMap(options = {}) {
     const toggleBtn = options.toggleBtn || document.getElementById("coref-toggle-btn");
+    const paragraphToggleBtn =
+        options.paragraphToggleBtn ||
+        document.getElementById("paragraph-coref-toggle-btn");
+    const chunkSlotEl =
+        options.chunkSlotEl || document.getElementById("chunk-coref-slot");
+    const paragraphSlotEl =
+        options.paragraphSlotEl || document.getElementById("paragraph-coref-slot");
     const panelEl = options.panelEl || document.getElementById("coref-map-panel");
-    const countBadgeEl =
-        options.countBadgeEl || document.getElementById("coref-count-badge");
     const modelBadgeEl =
         options.modelBadgeEl || document.getElementById("coref-model-badge");
     const refreshBtn =
@@ -231,7 +236,6 @@ export function initCorefMap(options = {}) {
     const closeBtn = options.closeBtn || document.getElementById("coref-close-btn");
     const errorEl = options.errorEl || document.getElementById("coref-error");
     const loadingEl = options.loadingEl || document.getElementById("coref-loading");
-    const hintEl = options.hintEl || document.getElementById("coref-hint");
     const listEl = options.listEl || document.getElementById("coref-list");
     const emptyEl = options.emptyEl || document.getElementById("coref-empty");
     const nonRefEl =
@@ -274,9 +278,32 @@ export function initCorefMap(options = {}) {
     let currentData = null;
 
     let isPanelOpen = false;
+    let panelHost = "chunk";
     let isLoading = false;
     let focusedGroupId = null;
     let abortController = null;
+
+    function resolveEffectiveHost(requestedHost) {
+        if (
+            requestedHost === "paragraph" &&
+            paragraphSlotEl &&
+            currentSentences.length >= 2
+        ) {
+            return "paragraph";
+        }
+        return "chunk";
+    }
+
+    function mountPanelToHost(host) {
+        if (!panelEl) return;
+        const effectiveHost = resolveEffectiveHost(host);
+        panelHost = effectiveHost;
+        const targetSlot =
+            effectiveHost === "paragraph" ? paragraphSlotEl : chunkSlotEl;
+        if (targetSlot && panelEl.parentNode !== targetSlot) {
+            targetSlot.appendChild(panelEl);
+        }
+    }
 
     function abortActiveRequest() {
         if (abortController) {
@@ -312,6 +339,23 @@ export function initCorefMap(options = {}) {
         const chunksContainer = getChunksContainer();
         if (!chunksContainer) return;
         chunksContainer.classList.remove("has-coref-focus");
+
+        const modifiedParents = new Set();
+        chunksContainer.querySelectorAll(".coref-chunk-span").forEach((span) => {
+            const parent = span.parentNode;
+            if (!parent) return;
+            while (span.firstChild) {
+                parent.insertBefore(span.firstChild, span);
+            }
+            parent.removeChild(span);
+            modifiedParents.add(parent);
+        });
+        modifiedParents.forEach((parent) => {
+            if (typeof parent.normalize === "function") {
+                parent.normalize();
+            }
+        });
+
         chunksContainer.querySelectorAll(".coref-token").forEach((el) => {
             el.classList.remove(
                 "coref-token",
@@ -473,25 +517,89 @@ export function initCorefMap(options = {}) {
 
         chunksContainer.classList.toggle("has-coref-focus", focusedGroupId !== null);
 
+        const parentSet = new Set();
         chunksContainer.querySelectorAll(".speech-word[data-token-id]").forEach((el) => {
             const tid = Number(el.dataset.tokenId);
-            const winner = tokenWinner.get(tid);
-            if (!winner) return;
+            if (tokenWinner.has(tid) && el.parentNode) {
+                parentSet.add(el.parentNode);
+            }
+        });
 
-            el.classList.add(
-                "coref-token",
-                `coref-color-${winner.colorIndex}`,
-                winner.role === "mention" ? "is-coref-mention" : "is-coref-antecedent"
-            );
-            if (focusedGroupId !== null && winner.groupId === focusedGroupId) {
-                el.classList.add("is-coref-focused");
+        parentSet.forEach((parent) => {
+            const nodes = Array.from(parent.childNodes);
+            const runs = [];
+            let currentRun = null;
+
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i];
+                const isWordEl =
+                    node.nodeType === Node.ELEMENT_NODE &&
+                    node.classList &&
+                    node.classList.contains("speech-word") &&
+                    node.dataset &&
+                    node.dataset.tokenId !== undefined;
+
+                if (isWordEl) {
+                    const tid = Number(node.dataset.tokenId);
+                    const winner = tokenWinner.get(tid);
+                    if (winner) {
+                        if (currentRun && currentRun.winner === winner) {
+                            currentRun.endIdx = i;
+                            currentRun.tokenIds.push(tid);
+                        } else {
+                            if (currentRun) runs.push(currentRun);
+                            currentRun = {
+                                winner,
+                                startIdx: i,
+                                endIdx: i,
+                                tokenIds: [tid]
+                            };
+                        }
+                    } else if (currentRun) {
+                        runs.push(currentRun);
+                        currentRun = null;
+                    }
+                } else if (node.nodeType === Node.TEXT_NODE) {
+                    continue;
+                } else if (currentRun) {
+                    runs.push(currentRun);
+                    currentRun = null;
+                }
             }
-            el.dataset.corefGroupId = String(winner.groupId);
-            el.dataset.corefRole = winner.role;
-            if (firstWonTokenBySpan.get(winner) === tid) {
-                el.dataset.corefBadge = String(winner.groupId);
+            if (currentRun) {
+                runs.push(currentRun);
             }
-            el.title = buildCorefTooltip(winner);
+
+            runs.forEach((run) => {
+                const startNode = nodes[run.startIdx];
+                if (!startNode || startNode.parentNode !== parent) return;
+
+                const wrapEl = document.createElement("span");
+                const winner = run.winner;
+                wrapEl.className = [
+                    "coref-token",
+                    "coref-chunk-span",
+                    `coref-color-${winner.colorIndex}`,
+                    winner.role === "mention" ? "is-coref-mention" : "is-coref-antecedent",
+                    focusedGroupId !== null && winner.groupId === focusedGroupId
+                        ? "is-coref-focused"
+                        : ""
+                ]
+                    .filter(Boolean)
+                    .join(" ");
+                wrapEl.dataset.corefGroupId = String(winner.groupId);
+                wrapEl.dataset.corefRole = winner.role;
+                const firstTid = firstWonTokenBySpan.get(winner);
+                if (run.tokenIds.includes(firstTid)) {
+                    wrapEl.dataset.corefBadge = String(winner.groupId);
+                }
+                wrapEl.title = buildCorefTooltip(winner);
+
+                parent.insertBefore(wrapEl, startNode);
+                for (let k = run.startIdx; k <= run.endIdx; k++) {
+                    wrapEl.appendChild(nodes[k]);
+                }
+            });
         });
     }
 
@@ -675,9 +783,7 @@ export function initCorefMap(options = {}) {
         if (!panelEl) return;
 
         if (!currentData) {
-            if (countBadgeEl) countBadgeEl.classList.add("hidden");
             if (modelBadgeEl) modelBadgeEl.classList.add("hidden");
-            if (hintEl) hintEl.classList.add("hidden");
             if (listEl) {
                 listEl.innerHTML = "";
                 listEl.classList.add("hidden");
@@ -691,12 +797,15 @@ export function initCorefMap(options = {}) {
         }
 
         const groups = Array.isArray(currentData.groups) ? currentData.groups : [];
-        const nonRefs = Array.isArray(currentData.non_referential)
-            ? currentData.non_referential.filter(
-                (item) => item.sentence_index === currentSentenceIndex
-            )
-            : [];
         const isMultiSentence = currentSentences.length >= 2;
+        const isParagraphScope = panelHost === "paragraph" && isMultiSentence;
+        const nonRefs = Array.isArray(currentData.non_referential)
+            ? isParagraphScope
+                ? currentData.non_referential.slice()
+                : currentData.non_referential.filter(
+                    (item) => item.sentence_index === currentSentenceIndex
+                )
+            : [];
 
         if (modelBadgeEl) {
             const modelName =
@@ -715,6 +824,12 @@ export function initCorefMap(options = {}) {
 
         groups.forEach((group) => {
             const mentions = Array.isArray(group.mentions) ? group.mentions : [];
+            if (isParagraphScope) {
+                mentions.forEach((m) => {
+                    currentMentions.push({ group, mention: m });
+                });
+                return;
+            }
             const inCurrent = mentions.filter(
                 (m) => m.sentence_index === currentSentenceIndex
             );
@@ -731,7 +846,9 @@ export function initCorefMap(options = {}) {
         });
 
         currentMentions.sort(
-            (a, b) => (a.mention.char_start || 0) - (b.mention.char_start || 0)
+            (a, b) =>
+                (a.mention.sentence_index || 0) - (b.mention.sentence_index || 0) ||
+                (a.mention.char_start || 0) - (b.mention.char_start || 0)
         );
 
         const visibleGroupIds = new Set([
@@ -742,29 +859,12 @@ export function initCorefMap(options = {}) {
             focusedGroupId = null;
         }
 
-        if (countBadgeEl) {
-            if (currentMentions.length > 0) {
-                countBadgeEl.textContent = `${currentMentions.length}件の照応`;
-                countBadgeEl.classList.remove("hidden");
-            } else if (outgoingAntecedentGroups.length > 0) {
-                countBadgeEl.textContent = `${outgoingAntecedentGroups.length}件の指示対象`;
-                countBadgeEl.classList.remove("hidden");
-            } else {
-                countBadgeEl.textContent = "0件";
-                countBadgeEl.classList.remove("hidden");
-            }
-        }
-
         if (listEl) {
             listEl.innerHTML = "";
         }
 
         const hasListItems =
             currentMentions.length > 0 || outgoingAntecedentGroups.length > 0;
-
-        if (hintEl) {
-            hintEl.classList.toggle("hidden", !hasListItems);
-        }
 
         if (hasListItems && listEl) {
             if (emptyEl) emptyEl.classList.add("hidden");
@@ -789,6 +889,16 @@ export function initCorefMap(options = {}) {
                 badge.textContent = String(groupId);
                 mainRow.appendChild(badge);
 
+                if (isParagraphScope && Number.isInteger(mention.sentence_index)) {
+                    mainRow.appendChild(
+                        createSentenceJumpButton(
+                            mention.sentence_index,
+                            `${mention.sentence_index + 1}文目`,
+                            groupId
+                        )
+                    );
+                }
+
                 const mentionPill = document.createElement("span");
                 mentionPill.className = "coref-mention-pill";
                 mentionPill.textContent = mention.text;
@@ -803,7 +913,11 @@ export function initCorefMap(options = {}) {
                 const antBox = document.createElement("div");
                 antBox.className = "coref-antecedent-box";
 
-                if (isMultiSentence && ant.sentence_index !== currentSentenceIndex) {
+                const showAntSentBtn = isParagraphScope
+                    ? Number.isInteger(ant.sentence_index) &&
+                      ant.sentence_index !== mention.sentence_index
+                    : isMultiSentence && ant.sentence_index !== currentSentenceIndex;
+                if (showAntSentBtn) {
                     antBox.appendChild(
                         createSentenceJumpButton(
                             ant.sentence_index,
@@ -944,9 +1058,11 @@ export function initCorefMap(options = {}) {
         } else {
             if (listEl) listEl.classList.add("hidden");
             if (emptyEl) {
-                emptyEl.textContent = isMultiSentence
-                    ? "この文には他の語句を指す指示語・代名詞や参照される指示対象は見つかりませんでした。"
-                    : "この文には照応関係のある指示語・代名詞は見つかりませんでした。";
+                emptyEl.textContent = isParagraphScope
+                    ? "このパラグラフには照応関係のある指示語・代名詞は見つかりませんでした。"
+                    : isMultiSentence
+                        ? "この文には他の語句を指す指示語・代名詞や参照される指示対象は見つかりませんでした。"
+                        : "この文には照応関係のある指示語・代名詞は見つかりませんでした。";
                 emptyEl.classList.remove("hidden");
             }
         }
@@ -954,20 +1070,29 @@ export function initCorefMap(options = {}) {
         if (nonRefEl) {
             nonRefEl.innerHTML = "";
             if (nonRefs.length > 0) {
-                const titleDiv = document.createElement("div");
-                titleDiv.className = "coref-non-ref-title";
-                titleDiv.textContent = "照応対象外（形式主語・強調構文・存在構文など）";
-                nonRefEl.appendChild(titleDiv);
+                const toggleBtn = document.createElement("button");
+                toggleBtn.type = "button";
+                toggleBtn.className = "coref-non-ref-toggle-btn";
+                toggleBtn.setAttribute("aria-expanded", "false");
+                toggleBtn.innerHTML = `
+                    <span class="coref-non-ref-title">照応対象外（形式主語・強調構文・存在構文など）</span>
+                    <svg class="coref-non-ref-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="6 9 12 15 18 9"></polyline>
+                    </svg>
+                `;
 
                 const wrapDiv = document.createElement("div");
-                wrapDiv.className = "coref-non-ref-list";
+                wrapDiv.className = "coref-non-ref-list hidden";
                 nonRefs.forEach((item) => {
                     const chip = document.createElement("span");
                     chip.className = "coref-non-ref-item";
 
                     const wordSpan = document.createElement("span");
                     wordSpan.className = "coref-non-ref-word";
-                    wordSpan.textContent = item.text;
+                    wordSpan.textContent =
+                        isParagraphScope && Number.isInteger(item.sentence_index)
+                            ? `${item.sentence_index + 1}文目 ${item.text}`
+                            : item.text;
 
                     const reasonSpan = document.createElement("span");
                     reasonSpan.className = "coref-non-ref-reason";
@@ -977,6 +1102,13 @@ export function initCorefMap(options = {}) {
                     chip.appendChild(reasonSpan);
                     wrapDiv.appendChild(chip);
                 });
+
+                toggleBtn.addEventListener("click", () => {
+                    const isHidden = wrapDiv.classList.toggle("hidden");
+                    toggleBtn.setAttribute("aria-expanded", String(!isHidden));
+                });
+
+                nonRefEl.appendChild(toggleBtn);
                 nonRefEl.appendChild(wrapDiv);
                 nonRefEl.classList.remove("hidden");
             } else {
@@ -986,9 +1118,16 @@ export function initCorefMap(options = {}) {
     }
 
     function syncToggleButtonUi() {
-        if (!toggleBtn) return;
-        toggleBtn.classList.toggle("is-active", isPanelOpen);
-        toggleBtn.setAttribute("aria-pressed", String(isPanelOpen));
+        const isChunkActive = isPanelOpen && panelHost === "chunk";
+        const isParagraphActive = isPanelOpen && panelHost === "paragraph";
+        if (toggleBtn) {
+            toggleBtn.classList.toggle("is-active", isChunkActive);
+            toggleBtn.setAttribute("aria-pressed", String(isChunkActive));
+        }
+        if (paragraphToggleBtn) {
+            paragraphToggleBtn.classList.toggle("is-active", isParagraphActive);
+            paragraphToggleBtn.setAttribute("aria-pressed", String(isParagraphActive));
+        }
     }
 
     async function fetchCoreference({ forceRefresh = false } = {}) {
@@ -1084,6 +1223,8 @@ export function initCorefMap(options = {}) {
     function setPanelOpen(open, options = {}) {
         const nextOpen = Boolean(open);
         const silent = Boolean(options && options.silent);
+        const requestedHost =
+            options && options.host ? options.host : panelHost;
 
         if (nextOpen && currentSentences.length === 0) {
             return;
@@ -1091,15 +1232,32 @@ export function initCorefMap(options = {}) {
 
         if (nextOpen) {
             const wasOpen = isPanelOpen;
+            const prevHost = panelHost;
+            mountPanelToHost(requestedHost);
             isPanelOpen = true;
             if (panelEl) panelEl.classList.remove("hidden");
             syncToggleButtonUi();
-            if (!wasOpen && !silent) {
-                onPanelOpenChange(true);
+            if ((!wasOpen || prevHost !== panelHost) && !silent) {
+                onPanelOpenChange(true, { host: panelHost });
             }
-            fetchCoreference({ forceRefresh: Boolean(options && options.forceRefresh) });
+            if (
+                wasOpen &&
+                prevHost !== panelHost &&
+                !(options && options.forceRefresh)
+            ) {
+                if (currentData) {
+                    renderPanelBody();
+                    applyChunkHighlights();
+                    applyPreviewHighlights();
+                } else if (!isLoading) {
+                    fetchCoreference({ forceRefresh: false });
+                }
+            } else {
+                fetchCoreference({ forceRefresh: Boolean(options && options.forceRefresh) });
+            }
         } else {
             const wasOpen = isPanelOpen;
+            const prevHost = panelHost;
             abortActiveRequest();
             setLoadingVisible(false);
             isPanelOpen = false;
@@ -1108,7 +1266,7 @@ export function initCorefMap(options = {}) {
             syncToggleButtonUi();
             clearAllHighlights();
             if (wasOpen && !silent) {
-                onPanelOpenChange(false);
+                onPanelOpenChange(false, { host: prevHost });
             }
         }
     }
@@ -1132,6 +1290,9 @@ export function initCorefMap(options = {}) {
             currentTokens = Array.isArray(tokens) ? tokens : [];
             currentData = nextKey && corefCache.has(nextKey) ? corefCache.get(nextKey) : null;
             focusedGroupId = null;
+            if (cleaned.length < 2) {
+                mountPanelToHost("chunk");
+            }
             clearError();
             setLoadingVisible(false);
 
@@ -1166,6 +1327,7 @@ export function initCorefMap(options = {}) {
         currentTokens = [];
         currentData = null;
         focusedGroupId = null;
+        mountPanelToHost("chunk");
         clearError();
         setLoadingVisible(false);
         isPanelOpen = false;
@@ -1207,6 +1369,11 @@ export function initCorefMap(options = {}) {
         const gid = Number(target.dataset.corefGroupId);
         if (!Number.isInteger(gid) || gid <= 0) return false;
 
+        if (panelHost === "paragraph") {
+            setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+            return true;
+        }
+
         const sentSpan = target.closest(".paragraph-preview-sentence[data-index]");
         const targetSentIdx = sentSpan ? Number(sentSpan.dataset.index) : currentSentenceIndex;
         if (
@@ -1226,7 +1393,22 @@ export function initCorefMap(options = {}) {
     if (toggleBtn) {
         toggleBtn.addEventListener("click", () => {
             if (toggleBtn.disabled) return;
-            setPanelOpen(!isPanelOpen);
+            if (isPanelOpen && panelHost === "chunk") {
+                setPanelOpen(false);
+            } else {
+                setPanelOpen(true, { host: "chunk" });
+            }
+        });
+    }
+
+    if (paragraphToggleBtn) {
+        paragraphToggleBtn.addEventListener("click", () => {
+            if (paragraphToggleBtn.disabled) return;
+            if (isPanelOpen && panelHost === "paragraph") {
+                setPanelOpen(false);
+            } else {
+                setPanelOpen(true, { host: "paragraph" });
+            }
         });
     }
 
@@ -1249,6 +1431,7 @@ export function initCorefMap(options = {}) {
         setContext,
         setPanelOpen,
         isPanelOpen: () => isPanelOpen,
+        getPanelHost: () => panelHost,
         hasFocus: () => focusedGroupId !== null,
         clearFocus: () => setFocusedGroup(null),
         syncHighlights,
