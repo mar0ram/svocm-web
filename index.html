@@ -93,7 +93,17 @@
         </div>
 
         <div id="paragraph-preview-box" class="paragraph-preview-box hidden">
-          <p class="paragraph-preview-hint">クリックした文へ直接切り替えられます</p>
+          <div class="paragraph-preview-toolbar">
+            <p class="paragraph-preview-hint">クリックした文へ直接切り替えられます</p>
+            <button id="paragraph-marker-toggle-btn" class="text-btn paragraph-marker-toggle-btn is-active" type="button" aria-pressed="true" title="逆接・因果・例示・追加・換言の論理マーカー色分けを切り替え">論理マーカー: ON</button>
+          </div>
+          <div id="paragraph-marker-legend" class="paragraph-marker-legend" aria-label="論理マーカーの凡例">
+            <span class="discourse-legend-item"><span class="discourse-marker dm-contrast">逆接・対比</span></span>
+            <span class="discourse-legend-item"><span class="discourse-marker dm-cause">因果・理由</span></span>
+            <span class="discourse-legend-item"><span class="discourse-marker dm-example">例示</span></span>
+            <span class="discourse-legend-item"><span class="discourse-marker dm-addition">追加・類似</span></span>
+            <span class="discourse-legend-item"><span class="discourse-marker dm-summary">換言・要約</span></span>
+          </div>
           <div id="paragraph-preview-content" class="paragraph-preview-content"></div>
         </div>
       </div>
@@ -127,7 +137,7 @@
               </svg>
               <span class="chunk-grid-btn-label">音声読み上げ</span>
             </button>
-            <button id="coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn" type="button" aria-pressed="false" title="指示語・代名詞の照応（何を指すか）を表示">
+            <button id="coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="指示語・代名詞の照応（何を指すか）を表示">
               <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
                 <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
@@ -256,6 +266,36 @@
           </div>
         </div>
 
+        <!-- 指示語・代名詞の照応マップパネル -->
+        <div id="coref-map-panel" class="coref-map-panel hidden" role="region" aria-label="指示語・代名詞の照応マップ">
+          <div class="coref-panel-header">
+            <div class="coref-panel-title-group">
+              <span class="coref-panel-title">指示語・代名詞の照応マップ</span>
+              <span id="coref-count-badge" class="coref-count-badge hidden"></span>
+              <span id="coref-model-badge" class="api-model-badge hidden"></span>
+            </div>
+            <div class="coref-panel-actions">
+              <button id="coref-refresh-btn" class="text-btn coref-action-btn" type="button" title="AIで指示語照応を再解析">再解析</button>
+              <button id="coref-close-btn" class="text-btn coref-action-btn" type="button">閉じる</button>
+            </div>
+          </div>
+
+          <div id="coref-error" class="error-box coref-error-box hidden"></div>
+
+          <div id="coref-loading" class="coref-loading hidden" role="status" aria-live="polite">
+            <div class="spinner coref-spinner"></div>
+            <p>AIが指示語・代名詞の指す内容を解析しています...</p>
+          </div>
+
+          <p id="coref-hint" class="coref-hint hidden">項目や本文中の番号付き語句をクリックすると、対応する指示語と先行詞が連動強調されます。</p>
+
+          <ul id="coref-list" class="coref-list hidden"></ul>
+
+          <p id="coref-empty" class="coref-empty hidden"></p>
+
+          <div id="coref-non-referential" class="coref-non-referential hidden"></div>
+        </div>
+
         <div class="chunks-section-header">
           <h3 class="chunks-section-title">チャンク（意味の塊）ごとの構造</h3>
           <div id="en-ai-chunks-controls" class="chunks-ai-controls hidden">
@@ -289,11 +329,19 @@
         <div id="en-chunks" class="chunks-container"></div>
 
         <div class="legend">
-          <span class="legend-item"><b class="role-s">S</b> 主語</span>
-          <span class="legend-item"><b class="role-v">V</b> 動詞</span>
-          <span class="legend-item"><b class="role-o">O</b> 目的語</span>
-          <span class="legend-item"><b class="role-c">C</b> 補語</span>
-          <span class="legend-item"><b class="role-m">M</b> 修飾語</span>
+          <div class="legend-items">
+            <span class="legend-item"><b class="role-s">S</b> 主語</span>
+            <span class="legend-item"><b class="role-v">V</b> 動詞</span>
+            <span class="legend-item"><b class="role-o">O</b> 目的語</span>
+            <span class="legend-item"><b class="role-c">C</b> 補語</span>
+            <span class="legend-item"><b class="role-m">M</b> 修飾語</span>
+          </div>
+          <button id="example-book-save-btn" class="secondary-btn example-save-btn" type="button" aria-pressed="false" title="表示中の英文をマイ例文帳に保存">
+            <svg class="btn-icon example-save-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span class="example-save-btn-label">例文帳に保存</span>
+          </button>
         </div>
       </div>
 
@@ -510,6 +558,65 @@
             <button id="ocr-analyze-btn" class="primary-btn" type="button" disabled>このまま分析する</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- マイ例文帳ポップアップ -->
+  <div id="example-book-modal" class="modal-overlay example-book-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="example-book-modal-title">
+    <div class="modal-card example-book-modal-card">
+      <div class="history-modal-header example-book-modal-header">
+        <div class="history-modal-title-group">
+          <h2 id="example-book-modal-title">マイ例文帳</h2>
+          <span id="example-book-modal-count" class="history-count-badge">0件</span>
+        </div>
+        <div class="history-modal-header-actions example-book-header-actions">
+          <button id="example-book-export-btn" class="text-btn example-io-btn" type="button" title="例文帳をJSONファイルとして書き出し" disabled>JSON出力</button>
+          <button id="example-book-import-btn" class="text-btn example-io-btn" type="button" title="JSONファイルから例文帳を取り込み（重複は自動マージ）">JSON読込</button>
+          <input type="file" id="example-book-import-input" accept="application/json,.json" class="hidden">
+          <button id="example-book-clear-all-btn" class="history-clear-all-btn" type="button" disabled>すべて削除</button>
+          <button id="example-book-close-btn" class="history-close-btn" type="button" aria-label="閉じる">✕</button>
+        </div>
+      </div>
+
+      <div class="example-book-controls">
+        <div class="example-book-controls-top">
+          <div class="example-book-search-wrap">
+            <input type="search" id="example-book-search-input" class="example-book-search-input" placeholder="英文・文型・タグ・メモで検索..." autocomplete="off">
+            <button id="example-book-search-clear-btn" class="example-book-search-clear-btn hidden" type="button" aria-label="検索をクリア">✕</button>
+          </div>
+          <button id="example-book-modal-save-current-btn" class="secondary-btn example-save-btn example-modal-save-btn hidden" type="button" aria-pressed="false">
+            <svg class="btn-icon example-save-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span class="example-save-btn-label">表示中の文を保存</span>
+          </button>
+        </div>
+        <div id="example-book-tag-filters" class="example-book-tag-filters hidden" role="group" aria-label="文法タグで絞り込み"></div>
+        <div id="example-book-feedback" class="example-book-feedback hidden" role="status" aria-live="polite"></div>
+      </div>
+
+      <div class="history-modal-body example-book-modal-body">
+        <ul id="example-book-list" class="example-book-list"></ul>
+      </div>
+
+      <div id="example-book-pagination" class="history-pagination hidden" aria-label="マイ例文帳のページ切り替え">
+        <button id="example-book-prev-btn" class="text-btn history-page-btn" type="button" disabled>← 前へ</button>
+        <span id="example-book-page-info" class="history-page-info">1 / 1 ページ</span>
+        <button id="example-book-next-btn" class="text-btn history-page-btn" type="button" disabled>次へ →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 例文帳 削除確認ポップアップ -->
+  <div id="example-book-confirm-modal" class="modal-overlay confirm-modal-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="example-book-confirm-title" aria-describedby="example-book-confirm-message">
+    <div class="modal-card confirm-modal-card">
+      <h3 id="example-book-confirm-title">例文を削除</h3>
+      <p id="example-book-confirm-message" class="confirm-modal-message"></p>
+      <div id="example-book-confirm-preview" class="confirm-modal-preview hidden"></div>
+      <div class="confirm-modal-actions">
+        <button id="example-book-confirm-cancel-btn" class="secondary-btn" type="button">キャンセル</button>
+        <button id="example-book-confirm-ok-btn" class="danger-btn" type="button">削除する</button>
       </div>
     </div>
   </div>

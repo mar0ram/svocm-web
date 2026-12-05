@@ -29,6 +29,12 @@ import { initSpeechPlayer } from "./js/speech_player.js";
 import { createSlidingTabPill } from "./js/tab_pill.js";
 import { splitEnglishParagraphs } from "./js/sentence_splitter.js";
 import { buildProsodyChunks } from "./js/prosody_chunker.js";
+import { initExampleBook } from "./js/example_book.js";
+import {
+  DISCOURSE_CATEGORIES,
+  findDiscourseMarkers,
+  appendHighlightedSentenceNodes
+} from "./js/discourse_markers.js";
 
 // ★ここにRenderで発行されたURLを設定してください（末尾の / は不要）
 const API_BASE_URL = "https://svocm-api.onrender.com";
@@ -47,6 +53,9 @@ const inputText = document.getElementById("input-text");
 const clearBtn = document.getElementById("clear-btn");
 const analyzeBtn = document.getElementById("analyze-btn");
 const historyBtn = document.getElementById("history-btn");
+const exampleBookBtn = document.getElementById("example-book-btn");
+const exampleBookCount = document.getElementById("example-book-count");
+const exampleBookSaveBtn = document.getElementById("example-book-save-btn");
 
 const treeCard = document.getElementById("en-tree-card");
 const zoomInBtn = document.getElementById("zoom-in-btn");
@@ -67,6 +76,8 @@ const paragraphNextBtn = document.getElementById("paragraph-next-btn");
 const paragraphSentenceTabs = document.getElementById("paragraph-sentence-tabs");
 const paragraphPreviewBox = document.getElementById("paragraph-preview-box");
 const paragraphPreviewContent = document.getElementById("paragraph-preview-content");
+const paragraphMarkerToggleBtn = document.getElementById("paragraph-marker-toggle-btn");
+const paragraphMarkerLegend = document.getElementById("paragraph-marker-legend");
 
 const studyModeBtn = document.getElementById("study-mode-btn");
 const studyModeBar = document.getElementById("study-mode-bar");
@@ -110,10 +121,13 @@ let baseTreeHeight = 300;
 let isTreeFullscreen = false;
 let currentRenderedText = "";
 let currentRenderedPattern = "";
+let currentRenderedGrammarCheck = [];
 let currentRenderedTokens = [];
 let isSpeechSettingsOpen = false;
 let isSpeechPanelOpen = false;
 let isSpeechPlaybackActive = false;
+let pendingStudyModeStartAfterAnalyze = false;
+let exampleBook = null;
 
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
@@ -135,10 +149,13 @@ const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
 });
 let paragraphSentences = [];
 let paragraphBlocks = [];
+const DISCOURSE_MARKER_STORAGE_KEY = "svocm_paragraph_discourse_markers";
+const DISCOURSE_CATEGORY_ORDER = ["contrast", "cause", "example", "addition", "summary"];
 let currentParagraphIndex = 0;
 let loadedParagraphIndex = -1;
 let paragraphSessionId = 0;
 let isParagraphPreviewOpen = false;
+let isParagraphMarkersEnabled = true;
 let paragraphAnalyzeAbortController = null;
 const paragraphAnalysisCache = new Map();
 
@@ -319,8 +336,10 @@ if (clearBtn) {
     resetParagraphNavState();
     currentRenderedText = "";
     currentRenderedPattern = "";
+    currentRenderedGrammarCheck = [];
     currentRenderedTokens = [];
     syncPatternBadgeDisplay();
+    if (exampleBook) exampleBook.syncCurrentEntry();
     inputText.value = "";
     errorBox.classList.add("hidden");
     if (warningBox) warningBox.classList.add("hidden");
@@ -372,6 +391,33 @@ initHistoryModal({
     inputText.value = selectedText;
     if (!analyzeBtn.disabled) {
       analyzeBtn.click();
+    }
+  }
+});
+
+// マイ例文帳ポップアップの初期化
+exampleBook = initExampleBook({
+  openBtn: exampleBookBtn,
+  countBadge: exampleBookCount,
+  saveBtn: exampleBookSaveBtn,
+  getCurrentEntry: () => {
+    if (!currentRenderedText) return null;
+    return {
+      text: currentRenderedText,
+      pattern: currentRenderedPattern,
+      grammarCheck: currentRenderedGrammarCheck
+    };
+  },
+  onSelect: (selectedText, opts = {}) => {
+    pendingStudyModeStartAfterAnalyze = Boolean(opts && opts.startStudyMode);
+    inputText.value = selectedText;
+    if (!analyzeBtn.disabled) {
+      analyzeBtn.click();
+    }
+  },
+  onSaveToggle: (saved, _entry, triggerBtn) => {
+    if (saved && triggerBtn) {
+      triggerButtonBurst(triggerBtn);
     }
   }
 });
@@ -1618,6 +1664,135 @@ function abortActiveParagraphAnalyze() {
   }
 }
 
+function getCachedParagraphSentenceTokens(index) {
+  const entry = paragraphAnalysisCache.get(index);
+  if (!entry) return null;
+  const data =
+    entry.analysisSource === "ai" && entry.aiAnalysis
+      ? entry.aiAnalysis
+      : entry.baseAnalysis;
+  if (!data || typeof data !== "object") return null;
+
+  if (Array.isArray(data.interpretations) && data.interpretations.length >= 2) {
+    const matched = data.interpretations.find(
+      (item) => item && item.key === entry.interpretationKey
+    );
+    const chosen = matched || data.interpretations[0];
+    if (chosen && Array.isArray(chosen.tokens)) {
+      return chosen.tokens;
+    }
+  }
+  return Array.isArray(data.tokens) ? data.tokens : null;
+}
+
+function renderParagraphPreviewSentenceInner(span, sIdx) {
+  if (!span) return;
+  span.innerHTML = "";
+
+  const num = document.createElement("span");
+  num.className = "paragraph-preview-num";
+  num.textContent = `${sIdx + 1}`;
+  span.appendChild(num);
+
+  const tokens = getCachedParagraphSentenceTokens(sIdx);
+  appendHighlightedSentenceNodes(span, paragraphSentences[sIdx] || "", {
+    enabled: isParagraphMarkersEnabled,
+    tokens
+  });
+}
+
+function getDetectedParagraphMarkerCategories() {
+  const found = new Set();
+  paragraphSentences.forEach((sentence, idx) => {
+    const tokens = getCachedParagraphSentenceTokens(idx);
+    const markers = findDiscourseMarkers(sentence, tokens);
+    markers.forEach((m) => {
+      if (m && m.category) {
+        found.add(m.category);
+      }
+    });
+  });
+  return DISCOURSE_CATEGORY_ORDER.filter((key) => found.has(key));
+}
+
+function updateParagraphPreviewSentence(sIdx) {
+  if (!paragraphPreviewContent) return;
+  const span = paragraphPreviewContent.querySelector(
+    `.paragraph-preview-sentence[data-index="${sIdx}"]`
+  );
+  if (span) {
+    renderParagraphPreviewSentenceInner(span, sIdx);
+  }
+  syncParagraphMarkerToggleUi();
+}
+
+function refreshAllParagraphPreviewMarkers() {
+  if (!paragraphPreviewContent) return;
+  paragraphPreviewContent
+    .querySelectorAll(".paragraph-preview-sentence[data-index]")
+    .forEach((span) => {
+      const idx = Number(span.dataset.index);
+      if (Number.isInteger(idx)) {
+        renderParagraphPreviewSentenceInner(span, idx);
+      }
+    });
+}
+
+function syncParagraphMarkerToggleUi() {
+  const detectedCategories = getDetectedParagraphMarkerCategories();
+  const hasMarkers = detectedCategories.length > 0;
+
+  if (paragraphMarkerToggleBtn) {
+    paragraphMarkerToggleBtn.classList.toggle("hidden", !hasMarkers);
+    paragraphMarkerToggleBtn.disabled = !hasMarkers;
+    paragraphMarkerToggleBtn.classList.toggle(
+      "is-active",
+      hasMarkers && isParagraphMarkersEnabled
+    );
+    paragraphMarkerToggleBtn.setAttribute(
+      "aria-pressed",
+      String(hasMarkers && isParagraphMarkersEnabled)
+    );
+    paragraphMarkerToggleBtn.textContent = isParagraphMarkersEnabled
+      ? "論理マーカー: ON"
+      : "論理マーカー: OFF";
+  }
+
+  if (paragraphMarkerLegend) {
+    paragraphMarkerLegend.innerHTML = "";
+    if (hasMarkers && isParagraphMarkersEnabled) {
+      detectedCategories.forEach((catKey) => {
+        const cat = DISCOURSE_CATEGORIES[catKey];
+        if (!cat) return;
+        const item = document.createElement("span");
+        item.className = "discourse-legend-item";
+        const badge = document.createElement("span");
+        badge.className = `discourse-marker ${cat.className}`;
+        badge.textContent = cat.label;
+        item.appendChild(badge);
+        paragraphMarkerLegend.appendChild(item);
+      });
+      paragraphMarkerLegend.classList.remove("hidden");
+    } else {
+      paragraphMarkerLegend.classList.add("hidden");
+    }
+  }
+}
+
+function setParagraphMarkersEnabled(enabled, options = {}) {
+  isParagraphMarkersEnabled = Boolean(enabled);
+  if (options.persist !== false) {
+    try {
+      localStorage.setItem(
+        DISCOURSE_MARKER_STORAGE_KEY,
+        isParagraphMarkersEnabled ? "1" : "0"
+      );
+    } catch (_) {}
+  }
+  syncParagraphMarkerToggleUi();
+  refreshAllParagraphPreviewMarkers();
+}
+
 function saveCurrentParagraphSentenceState() {
   if (paragraphSentences.length < 2) return;
   if (loadedParagraphIndex < 0 || loadedParagraphIndex >= paragraphSentences.length) return;
@@ -1629,6 +1804,7 @@ function saveCurrentParagraphSentenceState() {
     analysisSource: currentAnalysisSource,
     interpretationKey: currentInterpretationKey
   });
+  updateParagraphPreviewSentence(loadedParagraphIndex);
 }
 
 function setParagraphPreviewOpen(open) {
@@ -1660,6 +1836,7 @@ function resetParagraphNavState() {
     paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => btn.remove());
   }
   if (paragraphPreviewContent) paragraphPreviewContent.innerHTML = "";
+  syncParagraphMarkerToggleUi();
   if (paragraphNavBar) paragraphNavBar.classList.add("hidden");
 }
 
@@ -1753,11 +1930,7 @@ function renderParagraphNavTabsAndPreview() {
         span.setAttribute("tabindex", "0");
         span.setAttribute("aria-current", sIdx === currentParagraphIndex ? "true" : "false");
 
-        const num = document.createElement("span");
-        num.className = "paragraph-preview-num";
-        num.textContent = `${sIdx + 1}`;
-        span.appendChild(num);
-        span.appendChild(document.createTextNode(paragraphSentences[sIdx]));
+        renderParagraphPreviewSentenceInner(span, sIdx);
 
         span.addEventListener("click", () => {
           selectParagraphSentence(sIdx, { animate: true });
@@ -1775,6 +1948,7 @@ function renderParagraphNavTabsAndPreview() {
     });
   }
 
+  syncParagraphMarkerToggleUi();
   updateParagraphNavUi({ animate: false, scrollTab: false });
 }
 
@@ -1880,6 +2054,7 @@ async function selectParagraphSentence(targetIndex, options = {}) {
       interpretationKey: "tough"
     };
     paragraphAnalysisCache.set(targetIndex, entry);
+    updateParagraphPreviewSentence(targetIndex);
     paragraphAnalyzeAbortController = null;
     updateParagraphNavUi({ animate: false, loading: false, scrollTab: false });
     applyCachedParagraphSentence(entry, targetIndex);
@@ -1934,6 +2109,22 @@ function initParagraphNavControls() {
     paragraphPreviewToggleBtn.addEventListener("click", () => {
       triggerStudyNavPressAnim(paragraphPreviewToggleBtn);
       setParagraphPreviewOpen(!isParagraphPreviewOpen);
+    });
+  }
+
+  try {
+    const saved = localStorage.getItem(DISCOURSE_MARKER_STORAGE_KEY);
+    if (saved === "0") {
+      isParagraphMarkersEnabled = false;
+    } else if (saved === "1") {
+      isParagraphMarkersEnabled = true;
+    }
+  } catch (_) {}
+  syncParagraphMarkerToggleUi();
+
+  if (paragraphMarkerToggleBtn) {
+    paragraphMarkerToggleBtn.addEventListener("click", () => {
+      setParagraphMarkersEnabled(!isParagraphMarkersEnabled);
     });
   }
 }
@@ -2348,7 +2539,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .example-save-btn, .interpretation-tabs, .collapsible-summary"
       )
     ) {
       return;
@@ -3864,6 +4055,9 @@ if (treeAiCorrectBtn) {
 
 // 4. 分析リクエストの送信
 analyzeBtn.addEventListener("click", async () => {
+  const startStudyAfterAnalyze = pendingStudyModeStartAfterAnalyze;
+  pendingStudyModeStartAfterAnalyze = false;
+
   const rawText = inputText.value.trim();
   const text = normalizeEnglishInput(rawText);
   const token = sessionStorage.getItem("svocm_api_token");
@@ -3900,8 +4094,10 @@ analyzeBtn.addEventListener("click", async () => {
   clearCrossHighlight();
   currentRenderedText = "";
   currentRenderedPattern = "";
+  currentRenderedGrammarCheck = [];
   currentRenderedTokens = [];
   syncPatternBadgeDisplay();
+  if (exampleBook) exampleBook.syncCurrentEntry();
   enResult.classList.add("hidden");
   resetTranslationView();
   resetAiCorrectionState();
@@ -3967,7 +4163,7 @@ analyzeBtn.addEventListener("click", async () => {
       if (paragraphNavBar) paragraphNavBar.classList.remove("hidden");
     }
 
-    renderEnglishResult(data);
+    renderEnglishResult(data, { forceStudyMode: startStudyAfterAnalyze });
 
     if (targetSentences.length >= 2) {
       requestAnimationFrame(() => {
@@ -4059,12 +4255,16 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
 
   currentRenderedText = fullText || "";
   currentRenderedPattern = viewData.pattern || "";
+  currentRenderedGrammarCheck = Array.isArray(viewData.grammar_check)
+    ? viewData.grammar_check
+    : [];
   currentRenderedTokens = clonedTokens;
   if (studyPlainSentence) {
     renderStudyPlainSentence(currentRenderedText, clonedTokens);
   }
 
   syncPatternBadgeDisplay();
+  if (exampleBook) exampleBook.syncCurrentEntry();
 
   // ⑤ 形式主語・真主語・形式目的語・真目的語の()付き表記および関係詞表記の適用
   annotateSpecialRolesAndRelatives(clonedChunks, clonedTokens, fullText);
@@ -4206,7 +4406,8 @@ function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
   renderEnglishInterpretation(data, data.text, "", options);
 }
 
-function renderEnglishResult(data) {
+function renderEnglishResult(data, options = {}) {
+  const forceStudyMode = Boolean(options && options.forceStudyMode);
   currentBaseAnalysis = data;
   currentAiAnalysis = null;
   currentAnalysisSource = "base";
@@ -4214,7 +4415,7 @@ function renderEnglishResult(data) {
   clearAiCorrectError();
   updateAiCorrectionUi();
   renderEnglishAnalysisView(data);
-  if (studyAutoStartCb && studyAutoStartCb.checked) {
+  if (forceStudyMode || (studyAutoStartCb && studyAutoStartCb.checked)) {
     setStudyMode(true, { step: 1 });
   } else if (isStudyModeActive) {
     setStudyMode(false);
