@@ -68,6 +68,7 @@ export function extractGrammarTags(grammarCheck) {
         const candidateLists = [
             item.items,
             item.matches,
+            item.detected,
             item.detected_items,
             item.examples,
             item.results,
@@ -170,8 +171,12 @@ export function initExampleBook(options = {}) {
         options.countBadge || document.getElementById("example-book-count");
     const inlineSaveBtn =
         options.saveBtn || document.getElementById("example-book-save-btn");
+    const paragraphSaveBtn =
+        options.paragraphSaveBtn || document.getElementById("paragraph-example-save-btn");
     const getCurrentEntry =
         typeof options.getCurrentEntry === "function" ? options.getCurrentEntry : () => null;
+    const getParagraphEntry =
+        typeof options.getParagraphEntry === "function" ? options.getParagraphEntry : () => null;
     const onSelect = typeof options.onSelect === "function" ? options.onSelect : () => { };
     const onSaveToggle =
         typeof options.onSaveToggle === "function" ? options.onSaveToggle : () => { };
@@ -251,7 +256,24 @@ export function initExampleBook(options = {}) {
         headerCountBadge.classList.toggle("hidden", count === 0);
     }
 
-    function updateSaveButtonVisual(btn, saved, defaultLabel, savedLabel) {
+    function resetFilters() {
+        searchQuery = "";
+        selectedTags.clear();
+        currentPage = 1;
+        if (searchInput) {
+            searchInput.value = "";
+            searchInput.readOnly = true;
+        }
+    }
+
+    function updateSaveButtonVisual(
+        btn,
+        saved,
+        defaultLabel,
+        savedLabel,
+        defaultTitle = "表示中の英文をマイ例文帳に保存",
+        savedTitle = "クリックしてマイ例文帳から解除"
+    ) {
         if (!btn) return;
         btn.classList.toggle("is-saved", Boolean(saved));
         btn.setAttribute("aria-pressed", String(Boolean(saved)));
@@ -262,9 +284,7 @@ export function initExampleBook(options = {}) {
         } else {
             btn.textContent = nextText;
         }
-        btn.title = saved
-            ? "クリックしてマイ例文帳から解除"
-            : "表示中の英文をマイ例文帳に保存";
+        btn.title = saved ? savedTitle : defaultTitle;
     }
 
     function syncCurrentEntry() {
@@ -288,13 +308,29 @@ export function initExampleBook(options = {}) {
                 "表示中の文は保存済み"
             );
         }
+
+        if (paragraphSaveBtn) {
+            const paragraph = getParagraphEntry();
+            const paragraphKey = paragraph ? normalizeSentenceKey(paragraph.text) : "";
+            const hasParagraph = Boolean(paragraphKey);
+            const paragraphSaved = hasParagraph && Boolean(findEntryByText(paragraphKey));
+            paragraphSaveBtn.disabled = !hasParagraph;
+            updateSaveButtonVisual(
+                paragraphSaveBtn,
+                paragraphSaved,
+                "全文を例文帳に保存",
+                "全文を保存済み",
+                "パラグラフ全文をマイ例文帳に保存",
+                "クリックしてパラグラフ全文をマイ例文帳から解除"
+            );
+        }
     }
 
-    function toggleCurrentEntrySave(triggerBtn = null) {
-        const current = getCurrentEntry();
-        if (!current) return;
-        const key = normalizeSentenceKey(current.text);
+    function toggleEntrySave(entryData, triggerBtn = null, labels = {}) {
+        if (!entryData) return;
+        const key = normalizeSentenceKey(entryData.text);
         if (!key) return;
+        const targetLabel = labels.targetLabel || "表示中の英文";
 
         const existingIndex = entries.findIndex((item) => item.text === key);
         if (existingIndex >= 0) {
@@ -308,21 +344,21 @@ export function initExampleBook(options = {}) {
             syncCurrentEntry();
             if (modal && !modal.classList.contains("hidden")) {
                 renderModalContent();
-                showFeedback("表示中の英文をマイ例文帳から解除しました。");
+                showFeedback(`${targetLabel}をマイ例文帳から解除しました。`);
             }
             onSaveToggle(false, removed, triggerBtn);
             return;
         }
 
         const now = Date.now();
-        const tags = Array.isArray(current.tags)
-            ? sanitizeTags(current.tags)
-            : extractGrammarTags(current.grammarCheck);
+        const tags = Array.isArray(entryData.tags)
+            ? sanitizeTags(entryData.tags)
+            : extractGrammarTags(entryData.grammarCheck);
 
         const newEntry = {
             id: generateEntryId(),
             text: key,
-            pattern: typeof current.pattern === "string" ? current.pattern.trim() : "",
+            pattern: typeof entryData.pattern === "string" ? entryData.pattern.trim() : "",
             tags,
             note: "",
             savedAt: now,
@@ -336,14 +372,26 @@ export function initExampleBook(options = {}) {
             return;
         }
 
-        currentPage = 1;
+        resetFilters();
         updateHeaderCountBadge();
         syncCurrentEntry();
         if (modal && !modal.classList.contains("hidden")) {
             renderModalContent();
-            showFeedback("表示中の英文をマイ例文帳に保存しました。");
+            showFeedback(`${targetLabel}をマイ例文帳に保存しました。`);
         }
         onSaveToggle(true, newEntry, triggerBtn);
+    }
+
+    function toggleCurrentEntrySave(triggerBtn = null) {
+        toggleEntrySave(getCurrentEntry(), triggerBtn, {
+            targetLabel: "表示中の英文"
+        });
+    }
+
+    function toggleParagraphEntrySave(triggerBtn = null) {
+        toggleEntrySave(getParagraphEntry(), triggerBtn, {
+            targetLabel: "パラグラフ全文"
+        });
     }
 
     function getTagCounts() {
@@ -692,6 +740,7 @@ export function initExampleBook(options = {}) {
     function openModal() {
         if (!modal) return;
         editingNoteId = null;
+        resetFilters();
         clearFeedback();
         renderModalContent();
         modal.classList.remove("hidden");
@@ -700,6 +749,7 @@ export function initExampleBook(options = {}) {
 
     function closeModal() {
         editingNoteId = null;
+        resetFilters();
         closeConfirmModal();
         if (modal) {
             modal.classList.add("hidden");
@@ -815,6 +865,11 @@ export function initExampleBook(options = {}) {
     if (inlineSaveBtn) {
         inlineSaveBtn.addEventListener("click", () => toggleCurrentEntrySave(inlineSaveBtn));
     }
+    if (paragraphSaveBtn) {
+        paragraphSaveBtn.addEventListener("click", () =>
+            toggleParagraphEntrySave(paragraphSaveBtn)
+        );
+    }
     if (modalSaveCurrentBtn) {
         modalSaveCurrentBtn.addEventListener("click", () =>
             toggleCurrentEntrySave(modalSaveCurrentBtn)
@@ -822,7 +877,29 @@ export function initExampleBook(options = {}) {
     }
 
     if (searchInput) {
+        searchInput.value = "";
+        searchInput.readOnly = true;
+
+        const unlockSearchInput = () => {
+            if (!modal || modal.classList.contains("hidden")) return;
+            if (searchInput.readOnly) {
+                searchInput.readOnly = false;
+            }
+        };
+
+        searchInput.addEventListener("pointerdown", unlockSearchInput);
+        searchInput.addEventListener("focus", unlockSearchInput);
+        searchInput.addEventListener("blur", () => {
+            if (!searchInput.value) {
+                searchInput.readOnly = true;
+            }
+        });
         searchInput.addEventListener("input", () => {
+            if (!modal || modal.classList.contains("hidden") || searchInput.readOnly) {
+                searchInput.value = "";
+                searchQuery = "";
+                return;
+            }
             searchQuery = searchInput.value;
             currentPage = 1;
             renderModalContent();
@@ -832,6 +909,7 @@ export function initExampleBook(options = {}) {
         searchClearBtn.addEventListener("click", () => {
             searchQuery = "";
             if (searchInput) {
+                searchInput.readOnly = false;
                 searchInput.value = "";
                 searchInput.focus();
             }

@@ -2744,6 +2744,12 @@ body.speech-pick-mode #en-tree .tree-hl-token {
     gap: 8px;
 }
 
+.paragraph-nav-actions .secondary-btn.paragraph-example-save-btn {
+    margin-left: auto;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+}
+
 .paragraph-tool-actions {
     display: inline-grid;
     grid-template-columns: repeat(2, 138px);
@@ -3186,6 +3192,10 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 
     .paragraph-nav-actions {
         width: 100%;
+    }
+
+    .paragraph-nav-actions .secondary-btn.paragraph-example-save-btn {
+        margin-left: 0;
     }
 
     .paragraph-tool-actions {

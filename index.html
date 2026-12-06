@@ -121,6 +121,12 @@
               <polyline points="12 5 19 12 12 19"></polyline>
             </svg>
           </button>
+          <button id="paragraph-example-save-btn" class="secondary-btn example-save-btn paragraph-example-save-btn" type="button" aria-pressed="false" title="パラグラフ全文をマイ例文帳に保存">
+            <svg class="btn-icon example-save-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span class="example-save-btn-label">全文を例文帳に保存</span>
+          </button>
         </div>
 
         <div class="paragraph-tabs-scroll">
@@ -717,7 +723,7 @@
       <div class="example-book-controls">
         <div class="example-book-controls-top">
           <div class="example-book-search-wrap">
-            <input type="search" id="example-book-search-input" class="example-book-search-input" placeholder="英文・文型・タグ・メモで検索..." autocomplete="off">
+            <input type="search" id="example-book-search-input" name="example-book-filter-query" class="example-book-search-input" placeholder="英文・文型・タグ・メモで検索..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-form-type="other" readonly>
             <button id="example-book-search-clear-btn" class="example-book-search-clear-btn hidden" type="button" aria-label="検索をクリア">✕</button>
           </div>
           <button id="example-book-modal-save-current-btn" class="secondary-btn example-save-btn example-modal-save-btn hidden" type="button" aria-pressed="false">

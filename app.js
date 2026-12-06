@@ -32,7 +32,7 @@ import { initSpeechPlayer } from "./js/speech_player.js";
 import { createSlidingTabPill } from "./js/tab_pill.js";
 import { splitEnglishParagraphs } from "./js/sentence_splitter.js";
 import { buildProsodyChunks } from "./js/prosody_chunker.js";
-import { initExampleBook } from "./js/example_book.js";
+import { extractGrammarTags, initExampleBook } from "./js/example_book.js";
 import {
   DISCOURSE_CATEGORIES,
   findDiscourseMarkers,
@@ -77,6 +77,7 @@ const paragraphLoadingBadge = document.getElementById("paragraph-loading-badge")
 const paragraphPreviewToggleBtn = document.getElementById("paragraph-preview-toggle-btn");
 const paragraphPrevBtn = document.getElementById("paragraph-prev-btn");
 const paragraphNextBtn = document.getElementById("paragraph-next-btn");
+const paragraphExampleSaveBtn = document.getElementById("paragraph-example-save-btn");
 const paragraphSentenceTabs = document.getElementById("paragraph-sentence-tabs");
 const paragraphPreviewBox = document.getElementById("paragraph-preview-box");
 const paragraphPreviewContent = document.getElementById("paragraph-preview-content");
@@ -174,6 +175,7 @@ const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
 });
 let paragraphSentences = [];
 let paragraphBlocks = [];
+let currentParagraphFullText = "";
 const DISCOURSE_MARKER_STORAGE_KEY = "svocm_paragraph_discourse_markers";
 const DISCOURSE_CATEGORY_ORDER = ["contrast", "cause", "example", "addition", "summary"];
 let currentParagraphIndex = 0;
@@ -437,12 +439,48 @@ exampleBook = initExampleBook({
   openBtn: exampleBookBtn,
   countBadge: exampleBookCount,
   saveBtn: exampleBookSaveBtn,
+  paragraphSaveBtn: paragraphExampleSaveBtn,
   getCurrentEntry: () => {
     if (!currentRenderedText) return null;
     return {
       text: currentRenderedText,
       pattern: currentRenderedPattern,
       grammarCheck: currentRenderedGrammarCheck
+    };
+  },
+  getParagraphEntry: () => {
+    if (paragraphSentences.length < 2) return null;
+    const fullText = currentParagraphFullText || paragraphSentences.join(" ");
+    if (!fullText) return null;
+
+    const tagSet = new Set();
+    paragraphAnalysisCache.forEach((entry) => {
+      if (!entry) return;
+      const data =
+        entry.analysisSource === "ai" && entry.aiAnalysis
+          ? entry.aiAnalysis
+          : entry.baseAnalysis;
+      if (!data || typeof data !== "object") return;
+
+      let gc = data.grammar_check;
+      if (Array.isArray(data.interpretations) && data.interpretations.length >= 2) {
+        const matched = data.interpretations.find(
+          (item) => item && item.key === entry.interpretationKey
+        );
+        const chosen = matched || data.interpretations[0];
+        if (chosen && Array.isArray(chosen.grammar_check)) {
+          gc = chosen.grammar_check;
+        }
+      }
+      extractGrammarTags(gc).forEach((tag) => tagSet.add(tag));
+    });
+
+    extractGrammarTags(currentRenderedGrammarCheck).forEach((tag) => tagSet.add(tag));
+
+    return {
+      text: fullText,
+      pattern: `パラグラフ（${paragraphSentences.length}文）`,
+      tags: Array.from(tagSet)
     };
   },
   onSelect: (selectedText, opts = {}) => {
@@ -2232,6 +2270,7 @@ function resetParagraphNavState() {
   clearParagraphSpeechHighlight();
   paragraphSentences = [];
   paragraphBlocks = [];
+  currentParagraphFullText = "";
   currentParagraphIndex = 0;
   loadedParagraphIndex = -1;
   paragraphAnalysisCache.clear();
@@ -4642,6 +4681,7 @@ analyzeBtn.addEventListener("click", async () => {
     if (targetSentences.length >= 2) {
       paragraphSentences = targetSentences;
       paragraphBlocks = splitParagraphs;
+      currentParagraphFullText = text;
       currentParagraphIndex = 0;
       loadedParagraphIndex = 0;
       paragraphAnalysisCache.set(0, {
