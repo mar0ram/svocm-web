@@ -163,9 +163,11 @@
     font-size: 0.78rem;
 }
 
-:is(.history-clear-all-btn, .history-item-delete):hover:not(:disabled) {
-    background: var(--danger-soft-hover);
-    border-color: #f87171;
+@media (hover: hover) and (pointer: fine) {
+    :is(.history-clear-all-btn, .history-item-delete):hover:not(:disabled) {
+        background: var(--danger-soft-hover);
+        border-color: #f87171;
+    }
 }
 
 .history-clear-all-btn:disabled {
@@ -191,8 +193,10 @@
     transition: background 0.15s;
 }
 
-.history-close-btn:hover {
-    background: var(--border-light);
+@media (hover: hover) and (pointer: fine) {
+    .history-close-btn:hover {
+        background: var(--border-light);
+    }
 }
 
 .history-modal-body {
@@ -227,9 +231,11 @@
     transition: border-color 0.15s, background 0.15s;
 }
 
-.history-item:hover {
-    border-color: var(--primary-border);
-    background: var(--primary-soft);
+@media (hover: hover) and (pointer: fine) {
+    .history-item:hover {
+        border-color: var(--primary-border);
+        background: var(--primary-soft);
+    }
 }
 
 .history-item-select {
@@ -288,10 +294,12 @@
     transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.text-btn.history-page-btn:hover:not(:disabled) {
-    background: var(--bg-subtle);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+    .text-btn.history-page-btn:hover:not(:disabled) {
+        background: var(--bg-subtle);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+    }
 }
 
 .text-btn.history-page-btn:disabled {
@@ -493,8 +501,10 @@
     transition: border-color 0.15s, background 0.15s;
 }
 
-.ocr-sentence-item:hover {
-    border-color: var(--primary-border);
+@media (hover: hover) and (pointer: fine) {
+    .ocr-sentence-item:hover {
+        border-color: var(--primary-border);
+    }
 }
 
 .ocr-sentence-item.is-selected {
@@ -589,10 +599,12 @@
     border-color: #f59e0b;
 }
 
-.secondary-btn.example-save-btn.is-saved:hover:not(:disabled) {
-    background: #fef3c7;
-    border-color: #d97706;
-    color: #92400e;
+@media (hover: hover) and (pointer: fine) {
+    .secondary-btn.example-save-btn.is-saved:hover:not(:disabled) {
+        background: #fef3c7;
+        border-color: #d97706;
+        color: #92400e;
+    }
 }
 
 .secondary-btn.example-save-btn.is-saved .example-save-icon {
@@ -704,9 +716,11 @@
     transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.example-book-search-clear-btn:hover {
-    background: var(--border-base);
-    color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+    .example-book-search-clear-btn:hover {
+        background: var(--border-base);
+        color: var(--text-primary);
+    }
 }
 
 .example-book-tag-filters {
@@ -734,10 +748,12 @@
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.example-tag-filter-btn:hover:not(.is-active) {
-    background: var(--bg-muted);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+    .example-tag-filter-btn:hover:not(.is-active) {
+        background: var(--bg-muted);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+    }
 }
 
 .example-tag-filter-btn.is-active {
@@ -795,9 +811,11 @@
     transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.example-book-item:hover {
-    border-color: var(--primary-border);
-    background: var(--primary-soft);
+@media (hover: hover) and (pointer: fine) {
+    .example-book-item:hover {
+        border-color: var(--primary-border);
+        background: var(--primary-soft);
+    }
 }
 
 .example-book-item-top {
@@ -937,10 +955,12 @@
     color: #b45309;
 }
 
-.text-btn.example-item-study-btn:hover {
-    background: #fef3c7;
-    border-color: #f59e0b;
-    color: #92400e;
+@media (hover: hover) and (pointer: fine) {
+    .text-btn.example-item-study-btn:hover {
+        background: #fef3c7;
+        border-color: #f59e0b;
+        color: #92400e;
+    }
 }
 
 .example-book-item-actions .history-item-delete {

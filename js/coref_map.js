@@ -31,6 +31,63 @@ function getColorIndex(groupId) {
     return (Math.floor(num) - 1) % COREF_COLOR_COUNT;
 }
 
+function getCorefPositionKey(item) {
+    if (!item || typeof item !== "object") {
+        return { sentIdx: Number.POSITIVE_INFINITY, charStart: Number.POSITIVE_INFINITY };
+    }
+    const rawSent = Number(item.sentence_index);
+    const rawStart = Number(item.char_start);
+    return {
+        sentIdx: Number.isFinite(rawSent) && rawSent >= 0 ? rawSent : Number.POSITIVE_INFINITY,
+        charStart: Number.isFinite(rawStart) && rawStart >= 0 ? rawStart : Number.POSITIVE_INFINITY
+    };
+}
+
+function compareCorefPosition(a, b) {
+    const posA = getCorefPositionKey(a);
+    const posB = getCorefPositionKey(b);
+    if (posA.sentIdx !== posB.sentIdx) return posA.sentIdx - posB.sentIdx;
+    return posA.charStart - posB.charStart;
+}
+
+function normalizeCorefDataByMentionOrder(data) {
+    if (!data || typeof data !== "object" || !Array.isArray(data.groups)) {
+        return data;
+    }
+
+    const prepared = data.groups.map((group, originalIndex) => {
+        const sortedMentions = Array.isArray(group && group.mentions)
+            ? group.mentions.slice().sort(compareCorefPosition)
+            : [];
+        const firstMention = sortedMentions.length > 0 ? sortedMentions[0] : null;
+        return {
+            group: {
+                ...group,
+                mentions: sortedMentions
+            },
+            firstMention,
+            antecedent: group ? group.antecedent : null,
+            originalIndex
+        };
+    });
+
+    prepared.sort((a, b) => {
+        const mentionDiff = compareCorefPosition(a.firstMention, b.firstMention);
+        if (mentionDiff !== 0) return mentionDiff;
+        const antDiff = compareCorefPosition(a.antecedent, b.antecedent);
+        if (antDiff !== 0) return antDiff;
+        return a.originalIndex - b.originalIndex;
+    });
+
+    return {
+        ...data,
+        groups: prepared.map((entry, idx) => ({
+            ...entry.group,
+            group_id: idx + 1
+        }))
+    };
+}
+
 function alignTokensToSentence(sentenceText, tokens) {
     if (!sentenceText || !Array.isArray(tokens) || tokens.length === 0) {
         return [];
@@ -1265,8 +1322,9 @@ export function initCorefMap(options = {}) {
                 return;
             }
 
-            corefCache.set(cacheKey, data);
-            currentData = data;
+            const normalizedData = normalizeCorefDataByMentionOrder(data);
+            corefCache.set(cacheKey, normalizedData);
+            currentData = normalizedData;
             abortController = null;
             setLoadingVisible(false);
 

@@ -196,9 +196,11 @@
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.interpretation-tab-btn:hover:not(.active) {
-    background: rgba(28, 25, 23, 0.06);
-    color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+    .interpretation-tab-btn:hover:not(.active) {
+        background: rgba(28, 25, 23, 0.06);
+        color: var(--text-primary);
+    }
 }
 
 .interpretation-tab-btn.active {
@@ -293,10 +295,12 @@
     transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.chunk-toggle-btn:hover {
-    background: var(--bg-muted);
-    border-color: var(--border-strong);
-    color: var(--text-primary);
+@media (hover: hover) and (pointer: fine) {
+    .chunk-toggle-btn:hover {
+        background: var(--bg-muted);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+    }
 }
 
 .chunk-toggle-chevron {
