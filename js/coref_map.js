@@ -340,6 +340,7 @@ export function initCorefMap(options = {}) {
     let focusedGroupId = null;
     let abortController = null;
     const collapseTimers = new WeakMap();
+    const flipCleanups = new WeakMap();
 
     function setSmoothCollapseOpen(collapseEl, open, opts = {}) {
         if (!collapseEl) return;
@@ -860,6 +861,112 @@ export function initCorefMap(options = {}) {
         });
     }
 
+    function reorderPanelItemsByFocus(targetGroupId, opts = {}) {
+        if (!listEl || listEl.classList.contains("hidden")) return;
+        const items = Array.from(listEl.children).filter(
+            (el) =>
+                el.classList &&
+                el.classList.contains("coref-item") &&
+                el.dataset &&
+                el.dataset.corefGroupId !== undefined
+        );
+        if (items.length <= 1) return;
+
+        const compareOrder = (a, b) =>
+            (Number(a.dataset.corefOrder) || 0) -
+            (Number(b.dataset.corefOrder) || 0);
+
+        let nextOrder;
+        if (targetGroupId !== null) {
+            const matched = items
+                .filter((li) => Number(li.dataset.corefGroupId) === targetGroupId)
+                .sort(compareOrder);
+            const others = items
+                .filter((li) => Number(li.dataset.corefGroupId) !== targetGroupId)
+                .sort(compareOrder);
+            nextOrder = matched.length > 0 ? [...matched, ...others] : items.slice().sort(compareOrder);
+        } else {
+            nextOrder = items.slice().sort(compareOrder);
+        }
+
+        const orderChanged = nextOrder.some((li, idx) => li !== items[idx]);
+        if (!orderChanged) return;
+
+        const prefersReducedMotion =
+            typeof window !== "undefined" &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const animate = opts.animate !== false && !prefersReducedMotion;
+
+        const firstRects = new Map();
+        items.forEach((li) => {
+            if (animate) {
+                firstRects.set(li, li.getBoundingClientRect());
+            }
+            const prevCleanup = flipCleanups.get(li);
+            if (prevCleanup) {
+                prevCleanup();
+            }
+        });
+
+        const frag = document.createDocumentFragment();
+        nextOrder.forEach((li) => frag.appendChild(li));
+        listEl.appendChild(frag);
+
+        if (!animate) return;
+
+        const movedItems = [];
+        nextOrder.forEach((li) => {
+            const firstRect = firstRects.get(li);
+            if (!firstRect) return;
+            const lastRect = li.getBoundingClientRect();
+            const dx = firstRect.left - lastRect.left;
+            const dy = firstRect.top - lastRect.top;
+            if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+
+            const isPromoted =
+                targetGroupId !== null &&
+                Number(li.dataset.corefGroupId) === targetGroupId;
+            li.style.transition = "none";
+            li.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+            li.style.willChange = "transform";
+            li.style.position = "relative";
+            li.style.zIndex = isPromoted ? "2" : "1";
+            movedItems.push(li);
+        });
+
+        if (movedItems.length === 0) return;
+
+        void listEl.offsetHeight;
+
+        movedItems.forEach((li) => {
+            const cleanup = () => {
+                clearTimeout(timerId);
+                li.removeEventListener("transitionend", onTransitionEnd);
+                li.style.transition = "";
+                li.style.transform = "";
+                li.style.willChange = "";
+                li.style.position = "";
+                li.style.zIndex = "";
+                if (flipCleanups.get(li) === cleanup) {
+                    flipCleanups.delete(li);
+                }
+            };
+            const onTransitionEnd = (e) => {
+                if (e.target === li && e.propertyName === "transform") {
+                    cleanup();
+                }
+            };
+            li.addEventListener("transitionend", onTransitionEnd);
+            const timerId = setTimeout(cleanup, 400);
+            flipCleanups.set(li, cleanup);
+
+            li.style.transition =
+                "transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease";
+            li.style.transform = "translate3d(0, 0, 0)";
+        });
+    }
+
     function setFocusedGroup(groupId, options = {}) {
         const nextId =
             Number.isInteger(Number(groupId)) && Number(groupId) > 0
@@ -871,17 +978,11 @@ export function initCorefMap(options = {}) {
             focusedGroupId = nextId;
         }
         syncFocusClassesInPanel();
+        if (options.movePanelItemToTop) {
+            reorderPanelItemsByFocus(focusedGroupId, { animate: true });
+        }
         applyChunkHighlights();
         applyPreviewHighlights();
-
-        if (options.scrollPanelItem && focusedGroupId !== null && listEl) {
-            const targetLi = listEl.querySelector(
-                `.coref-item[data-coref-group-id="${focusedGroupId}"]`
-            );
-            if (targetLi && typeof targetLi.scrollIntoView === "function") {
-                targetLi.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            }
-        }
     }
 
     function createSentenceJumpButton(targetSentIndex, labelText, groupId) {
@@ -987,6 +1088,7 @@ export function initCorefMap(options = {}) {
 
         if (hasListItems && listEl) {
             if (emptyEl) emptyEl.classList.add("hidden");
+            let itemOrder = 0;
 
             currentMentions.forEach(({ group, mention }) => {
                 const groupId = group.group_id;
@@ -996,6 +1098,7 @@ export function initCorefMap(options = {}) {
                 const li = document.createElement("li");
                 li.className = `coref-item coref-color-${colorIdx}`;
                 li.dataset.corefGroupId = String(groupId);
+                li.dataset.corefOrder = String(itemOrder++);
                 li.setAttribute("role", "button");
                 li.setAttribute("tabindex", "0");
                 li.setAttribute("aria-pressed", String(focusedGroupId === groupId));
@@ -1101,6 +1204,7 @@ export function initCorefMap(options = {}) {
                 const li = document.createElement("li");
                 li.className = `coref-item coref-color-${colorIdx}`;
                 li.dataset.corefGroupId = String(groupId);
+                li.dataset.corefOrder = String(itemOrder++);
                 li.setAttribute("role", "button");
                 li.setAttribute("tabindex", "0");
                 li.setAttribute("aria-pressed", String(focusedGroupId === groupId));
@@ -1496,7 +1600,7 @@ export function initCorefMap(options = {}) {
         }
         const gid = Number(target.dataset.corefGroupId);
         if (!Number.isInteger(gid) || gid <= 0) return false;
-        setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+        setFocusedGroup(gid, { toggle: true, movePanelItemToTop: true });
         return true;
     }
 
@@ -1511,7 +1615,7 @@ export function initCorefMap(options = {}) {
         if (!Number.isInteger(gid) || gid <= 0) return false;
 
         if (panelHost === "paragraph") {
-            setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+            setFocusedGroup(gid, { toggle: true, movePanelItemToTop: true });
             return true;
         }
 
@@ -1527,7 +1631,7 @@ export function initCorefMap(options = {}) {
             return true;
         }
 
-        setFocusedGroup(gid, { toggle: true, scrollPanelItem: true });
+        setFocusedGroup(gid, { toggle: true, movePanelItemToTop: true });
         return true;
     }
 
@@ -1574,7 +1678,7 @@ export function initCorefMap(options = {}) {
         isPanelOpen: () => isPanelOpen,
         getPanelHost: () => panelHost,
         hasFocus: () => focusedGroupId !== null,
-        clearFocus: () => setFocusedGroup(null),
+        clearFocus: () => setFocusedGroup(null, { movePanelItemToTop: true }),
         syncHighlights,
         handleChunkClick,
         handlePreviewClick,
