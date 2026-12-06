@@ -2817,6 +2817,15 @@ body.speech-pick-mode #en-tree .tree-hl-token {
         transform 0.12s ease;
 }
 
+.secondary-btn.paragraph-nav-btn.paragraph-nav-icon-btn {
+    justify-content: center;
+    gap: 0;
+    min-width: 34px;
+    min-height: 32px;
+    padding: 6px 9px;
+    align-self: stretch;
+}
+
 .paragraph-nav-chevron,
 .paragraph-nav-arrow {
     width: 14px;

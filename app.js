@@ -4568,7 +4568,7 @@ if (aiCorrectBtn) {
   aiCorrectBtn.addEventListener("click", () => runAiCorrection(aiCorrectBtn));
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection(treeAiCorrectBtn));
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection());
 }
 
 // 4. 分析リクエストの送信
