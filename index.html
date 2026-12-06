@@ -79,7 +79,6 @@
           <div class="paragraph-nav-title-group">
             <span class="paragraph-nav-title">パラグラフ精読</span>
             <span id="paragraph-position-badge" class="paragraph-position-badge">1 / 1 文目</span>
-            <span id="paragraph-loading-badge" class="paragraph-loading-badge hidden" role="status" aria-live="polite">解析中...</span>
           </div>
           <div class="paragraph-tool-actions" role="group" aria-label="パラグラフ全体ツール">
             <button id="paragraph-speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="paragraph-speech-bar" title="パラグラフ全文の音声読み上げパネルを開閉">
@@ -528,6 +527,12 @@
                 <button id="en-tree-source-ai-btn" class="ai-source-btn" type="button" data-source="ai">AI補正</button>
               </div>
               <button id="en-tree-ai-correct-btn" class="secondary-btn ai-correct-trigger-btn" type="button">AIでツリー補正</button>
+              <button id="en-tree-ai-correct-note-toggle-btn" class="ai-note-toggle-btn hidden" type="button" aria-expanded="false" aria-controls="en-tree-ai-correct-note-collapse">
+                <span class="ai-note-toggle-label">解説</span>
+                <svg class="ai-note-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
             </div>
           </div>
           <div class="zoom-controls">
@@ -548,6 +553,19 @@
         <div id="en-tree-ai-correct-loading" class="ai-correct-loading hidden" role="status" aria-live="polite">
           <div class="spinner ai-correct-spinner"></div>
           <p>AIが構文・ツリー構造を確認・補正しています...</p>
+        </div>
+
+        <div id="en-tree-ai-correct-note-collapse" class="ai-correct-note-collapse hidden" aria-hidden="true">
+          <div class="ai-correct-note-collapse-inner">
+            <div id="en-tree-ai-correct-note" class="ai-correct-note" role="status" aria-live="polite">
+              <div class="ai-correct-note-header">
+                <span id="en-tree-ai-correct-note-badge" class="ai-correct-note-badge">AI補正メモ</span>
+                <span id="en-tree-ai-correct-note-count" class="ai-correct-note-count"></span>
+                <span id="en-tree-ai-correct-note-model" class="api-model-badge hidden"></span>
+              </div>
+              <p id="en-tree-ai-correct-note-text" class="ai-correct-note-text"></p>
+            </div>
+          </div>
         </div>
 
         <div id="en-tree" class="tree-container"></div>

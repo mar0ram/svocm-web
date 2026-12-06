@@ -73,7 +73,6 @@ const treeExportSvgBtn = document.getElementById("tree-export-svg-btn");
 
 const paragraphNavBar = document.getElementById("paragraph-nav-bar");
 const paragraphPositionBadge = document.getElementById("paragraph-position-badge");
-const paragraphLoadingBadge = document.getElementById("paragraph-loading-badge");
 const paragraphPreviewToggleBtn = document.getElementById("paragraph-preview-toggle-btn");
 const paragraphPrevBtn = document.getElementById("paragraph-prev-btn");
 const paragraphNextBtn = document.getElementById("paragraph-next-btn");
@@ -225,6 +224,8 @@ const treeAiSourceTabs = document.getElementById("en-tree-ai-source-tabs");
 const treeSourceBaseBtn = document.getElementById("en-tree-source-base-btn");
 const treeSourceAiBtn = document.getElementById("en-tree-source-ai-btn");
 const treeAiCorrectBtn = document.getElementById("en-tree-ai-correct-btn");
+const treeAiCorrectNoteToggleBtn = document.getElementById("en-tree-ai-correct-note-toggle-btn");
+const treeAiCorrectNoteCollapse = document.getElementById("en-tree-ai-correct-note-collapse");
 const treeAiCorrectError = document.getElementById("en-tree-ai-correct-error");
 const treeAiCorrectLoading = document.getElementById("en-tree-ai-correct-loading");
 const aiCorrectNote = document.getElementById("en-ai-correct-note");
@@ -232,6 +233,11 @@ const aiCorrectNoteBadge = document.getElementById("en-ai-correct-note-badge");
 const aiCorrectNoteCount = document.getElementById("en-ai-correct-note-count");
 const aiCorrectNoteModel = document.getElementById("en-ai-correct-note-model");
 const aiCorrectNoteText = document.getElementById("en-ai-correct-note-text");
+const treeAiCorrectNote = document.getElementById("en-tree-ai-correct-note");
+const treeAiCorrectNoteBadge = document.getElementById("en-tree-ai-correct-note-badge");
+const treeAiCorrectNoteCount = document.getElementById("en-tree-ai-correct-note-count");
+const treeAiCorrectNoteModel = document.getElementById("en-tree-ai-correct-note-model");
+const treeAiCorrectNoteText = document.getElementById("en-tree-ai-correct-note-text");
 
 const aiSourceTabPill = createSlidingTabPill(aiSourceTabs, {
   buttonSelector: ".ai-source-btn",
@@ -247,6 +253,7 @@ let currentBaseAnalysis = null;
 let currentAiAnalysis = null;
 let currentAnalysisSource = "base";
 let currentInterpretationKey = "tough";
+let currentAiNoteLocation = "chunk";
 let isAiNoteOpen = false;
 let aiCorrectAbortController = null;
 
@@ -2239,7 +2246,8 @@ function saveCurrentParagraphSentenceState() {
     baseAnalysis: currentBaseAnalysis,
     aiAnalysis: currentAiAnalysis,
     analysisSource: currentAnalysisSource,
-    interpretationKey: currentInterpretationKey
+    interpretationKey: currentInterpretationKey,
+    aiNoteLocation: currentAiNoteLocation
   });
   updateParagraphPreviewSentence(loadedParagraphIndex);
 }
@@ -2276,7 +2284,6 @@ function resetParagraphNavState() {
   paragraphAnalysisCache.clear();
   paragraphTabPill.reset();
   setParagraphPreviewOpen(false, { animate: false });
-  if (paragraphLoadingBadge) paragraphLoadingBadge.classList.add("hidden");
   if (paragraphSentenceTabs) {
     paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => btn.remove());
   }
@@ -2295,9 +2302,6 @@ function updateParagraphNavUi(options = {}) {
   if (paragraphPositionBadge) {
     paragraphPositionBadge.textContent = `${currentParagraphIndex + 1} / ${total} 文目`;
   }
-  if (paragraphLoadingBadge) {
-    paragraphLoadingBadge.classList.toggle("hidden", !loading);
-  }
   if (paragraphPrevBtn) {
     paragraphPrevBtn.disabled = currentParagraphIndex <= 0;
   }
@@ -2310,8 +2314,11 @@ function updateParagraphNavUi(options = {}) {
     paragraphSentenceTabs.querySelectorAll(".paragraph-tab-btn").forEach((btn) => {
       const idx = Number(btn.dataset.index);
       const isActive = idx === currentParagraphIndex;
+      const isLoading = loading && isActive;
       btn.classList.toggle("active", isActive);
+      btn.classList.toggle("is-loading", isLoading);
       btn.setAttribute("aria-selected", String(isActive));
+      btn.setAttribute("aria-busy", String(isLoading));
       if (isActive) activeTabBtn = btn;
     });
   }
@@ -2345,8 +2352,18 @@ function renderParagraphNavTabsAndPreview() {
     btn.dataset.index = String(idx);
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", String(idx === currentParagraphIndex));
+    btn.setAttribute("aria-busy", "false");
     btn.title = sentence;
-    btn.textContent = `${idx + 1}文目`;
+
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "paragraph-tab-label";
+    labelSpan.textContent = `${idx + 1}文目`;
+    const spinnerSpan = document.createElement("span");
+    spinnerSpan.className = "paragraph-tab-spinner";
+    spinnerSpan.setAttribute("aria-hidden", "true");
+    btn.appendChild(labelSpan);
+    btn.appendChild(spinnerSpan);
+
     btn.addEventListener("click", () => {
       selectParagraphSentence(idx, { animate: true });
     });
@@ -2412,6 +2429,7 @@ function applyCachedParagraphSentence(entry, index) {
   currentAnalysisSource =
     entry.analysisSource === "ai" && entry.aiAnalysis ? "ai" : "base";
   currentInterpretationKey = entry.interpretationKey || "tough";
+  currentAiNoteLocation = entry.aiNoteLocation === "tree" ? "tree" : "chunk";
   isAiNoteOpen = false;
 
   updateAiCorrectionUi();
@@ -2499,7 +2517,8 @@ async function selectParagraphSentence(targetIndex, options = {}) {
       baseAnalysis: data,
       aiAnalysis: null,
       analysisSource: "base",
-      interpretationKey: "tough"
+      interpretationKey: "tough",
+      aiNoteLocation: "chunk"
     };
     paragraphAnalysisCache.set(targetIndex, entry);
     updateParagraphPreviewSentence(targetIndex);
@@ -2522,7 +2541,14 @@ async function selectParagraphSentence(targetIndex, options = {}) {
   } finally {
     if (paragraphAnalyzeAbortController === controller) {
       paragraphAnalyzeAbortController = null;
-      if (paragraphLoadingBadge) paragraphLoadingBadge.classList.add("hidden");
+      if (paragraphSentenceTabs) {
+        paragraphSentenceTabs
+          .querySelectorAll(".paragraph-tab-btn.is-loading")
+          .forEach((btn) => {
+            btn.classList.remove("is-loading");
+            btn.setAttribute("aria-busy", "false");
+          });
+      }
     }
   }
 }
@@ -4274,21 +4300,90 @@ function setAiCorrectBtnLabel(text) {
 
 function setAiNoteOpen(open) {
   isAiNoteOpen = Boolean(open);
+  const openChunk = isAiNoteOpen && currentAiNoteLocation !== "tree";
+  const openTree = isAiNoteOpen && currentAiNoteLocation === "tree";
+
   if (aiCorrectNoteCollapse) {
-    aiCorrectNoteCollapse.classList.toggle("is-open", isAiNoteOpen);
-    aiCorrectNoteCollapse.setAttribute("aria-hidden", String(!isAiNoteOpen));
+    aiCorrectNoteCollapse.classList.toggle("is-open", openChunk);
+    aiCorrectNoteCollapse.setAttribute("aria-hidden", String(!openChunk));
   }
   if (aiCorrectNoteToggleBtn) {
-    aiCorrectNoteToggleBtn.classList.toggle("is-open", isAiNoteOpen);
-    aiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(isAiNoteOpen));
+    aiCorrectNoteToggleBtn.classList.toggle("is-open", openChunk);
+    aiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(openChunk));
+  }
+  if (treeAiCorrectNoteCollapse) {
+    treeAiCorrectNoteCollapse.classList.toggle("is-open", openTree);
+    treeAiCorrectNoteCollapse.setAttribute("aria-hidden", String(!openTree));
+  }
+  if (treeAiCorrectNoteToggleBtn) {
+    treeAiCorrectNoteToggleBtn.classList.toggle("is-open", openTree);
+    treeAiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(openTree));
   }
 }
 
-if (aiCorrectNoteToggleBtn) {
-  aiCorrectNoteToggleBtn.addEventListener("click", () => {
+[aiCorrectNoteToggleBtn, treeAiCorrectNoteToggleBtn].forEach((btn) => {
+  if (!btn) return;
+  btn.addEventListener("click", () => {
     if (!currentAiAnalysis || currentAnalysisSource !== "ai") return;
     setAiNoteOpen(!isAiNoteOpen);
   });
+});
+
+function populateAiCorrectNote(targets, aiInfo) {
+  if (!targets || !targets.note || !targets.collapse) return;
+  const changed = Boolean(aiInfo.changed);
+  const count = Array.isArray(aiInfo.applied_changes)
+    ? aiInfo.applied_changes.length
+    : 0;
+
+  targets.note.classList.toggle("is-no-change", !changed);
+  if (targets.badge) {
+    targets.badge.textContent = changed ? "AI補正メモ" : "AIチェック完了";
+  }
+  if (targets.count) {
+    targets.count.textContent = changed ? `${count}箇所を補正` : "修正なし";
+  }
+  if (targets.model) {
+    const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
+    const fallbackUsed = Boolean(aiInfo.fallback_used);
+    const fallbackReason =
+      typeof aiInfo.fallback_reason === "string" ? aiInfo.fallback_reason.trim() : "";
+    if (modelName) {
+      let fallbackLabel = "自動切替";
+      if (fallbackReason === "rate_limit") {
+        fallbackLabel = "上限のため自動切替";
+      } else if (fallbackReason === "overload") {
+        fallbackLabel = "混雑のため自動切替";
+      } else if (fallbackReason === "timeout") {
+        fallbackLabel = "応答遅延のため自動切替";
+      }
+      targets.model.textContent = fallbackUsed
+        ? `${modelName}（${fallbackLabel}）`
+        : modelName;
+      targets.model.classList.toggle("is-fallback", fallbackUsed);
+      targets.model.classList.remove("hidden");
+    } else {
+      targets.model.textContent = "";
+      targets.model.classList.remove("is-fallback");
+      targets.model.classList.add("hidden");
+    }
+  }
+  if (targets.text) {
+    targets.text.textContent = aiInfo.summary || "";
+  }
+  targets.collapse.classList.remove("hidden");
+}
+
+function hideAiCorrectNote(targets) {
+  if (!targets) return;
+  if (targets.collapse) {
+    targets.collapse.classList.add("hidden");
+  }
+  if (targets.model) {
+    targets.model.textContent = "";
+    targets.model.classList.remove("is-fallback");
+    targets.model.classList.add("hidden");
+  }
 }
 
 function updateAiCorrectionUi(options = {}) {
@@ -4296,6 +4391,9 @@ function updateAiCorrectionUi(options = {}) {
   const isAiActive = hasAi && currentAnalysisSource === "ai";
   const animateTabs = Boolean(options && options.animateTabs);
   const canShowNote = Boolean(isAiActive && currentAiAnalysis.ai_correction);
+  const showInTree = currentAiNoteLocation === "tree";
+  const canShowChunkNote = canShowNote && !showInTree;
+  const canShowTreeNote = canShowNote && showInTree;
 
   if (aiChunksControls) {
     aiChunksControls.classList.toggle("hidden", !hasAi);
@@ -4315,12 +4413,12 @@ function updateAiCorrectionUi(options = {}) {
   });
 
   if (aiCorrectNoteToggleBtn) {
-    if (hasAi) {
+    if (hasAi && !showInTree) {
       aiCorrectNoteToggleBtn.classList.remove("hidden");
-      aiCorrectNoteToggleBtn.classList.toggle("is-placeholder", !canShowNote);
-      aiCorrectNoteToggleBtn.disabled = !canShowNote;
-      aiCorrectNoteToggleBtn.tabIndex = canShowNote ? 0 : -1;
-      aiCorrectNoteToggleBtn.setAttribute("aria-hidden", String(!canShowNote));
+      aiCorrectNoteToggleBtn.classList.toggle("is-placeholder", !canShowChunkNote);
+      aiCorrectNoteToggleBtn.disabled = !canShowChunkNote;
+      aiCorrectNoteToggleBtn.tabIndex = canShowChunkNote ? 0 : -1;
+      aiCorrectNoteToggleBtn.setAttribute("aria-hidden", String(!canShowChunkNote));
     } else {
       aiCorrectNoteToggleBtn.classList.add("hidden");
       aiCorrectNoteToggleBtn.classList.remove("is-placeholder");
@@ -4328,6 +4426,11 @@ function updateAiCorrectionUi(options = {}) {
       aiCorrectNoteToggleBtn.tabIndex = 0;
       aiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
     }
+  }
+
+  if (treeAiCorrectNoteToggleBtn) {
+    treeAiCorrectNoteToggleBtn.classList.toggle("hidden", !canShowTreeNote);
+    treeAiCorrectNoteToggleBtn.disabled = !canShowTreeNote;
   }
 
   if (hasAi) {
@@ -4354,60 +4457,35 @@ function updateAiCorrectionUi(options = {}) {
   }
   syncAiCorrectButtonAvailability();
 
-  if (aiCorrectNote && aiCorrectNoteCollapse) {
-    if (canShowNote) {
-      const aiInfo = currentAiAnalysis.ai_correction;
-      const changed = Boolean(aiInfo.changed);
-      const count = Array.isArray(aiInfo.applied_changes)
-        ? aiInfo.applied_changes.length
-        : 0;
+  const chunkNoteTargets = {
+    collapse: aiCorrectNoteCollapse,
+    note: aiCorrectNote,
+    badge: aiCorrectNoteBadge,
+    count: aiCorrectNoteCount,
+    model: aiCorrectNoteModel,
+    text: aiCorrectNoteText
+  };
+  const treeNoteTargets = {
+    collapse: treeAiCorrectNoteCollapse,
+    note: treeAiCorrectNote,
+    badge: treeAiCorrectNoteBadge,
+    count: treeAiCorrectNoteCount,
+    model: treeAiCorrectNoteModel,
+    text: treeAiCorrectNoteText
+  };
 
-      aiCorrectNote.classList.toggle("is-no-change", !changed);
-      if (aiCorrectNoteBadge) {
-        aiCorrectNoteBadge.textContent = changed ? "AI補正メモ" : "AIチェック完了";
-      }
-      if (aiCorrectNoteCount) {
-        aiCorrectNoteCount.textContent = changed ? `${count}箇所を補正` : "修正なし";
-      }
-      if (aiCorrectNoteModel) {
-        const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
-        const fallbackUsed = Boolean(aiInfo.fallback_used);
-        const fallbackReason =
-          typeof aiInfo.fallback_reason === "string" ? aiInfo.fallback_reason.trim() : "";
-        if (modelName) {
-          let fallbackLabel = "自動切替";
-          if (fallbackReason === "rate_limit") {
-            fallbackLabel = "上限のため自動切替";
-          } else if (fallbackReason === "overload") {
-            fallbackLabel = "混雑のため自動切替";
-          } else if (fallbackReason === "timeout") {
-            fallbackLabel = "応答遅延のため自動切替";
-          }
-          aiCorrectNoteModel.textContent = fallbackUsed
-            ? `${modelName}（${fallbackLabel}）`
-            : modelName;
-          aiCorrectNoteModel.classList.toggle("is-fallback", fallbackUsed);
-          aiCorrectNoteModel.classList.remove("hidden");
-        } else {
-          aiCorrectNoteModel.textContent = "";
-          aiCorrectNoteModel.classList.remove("is-fallback");
-          aiCorrectNoteModel.classList.add("hidden");
-        }
-      }
-      if (aiCorrectNoteText) {
-        aiCorrectNoteText.textContent = aiInfo.summary || "";
-      }
-      aiCorrectNoteCollapse.classList.remove("hidden");
-      setAiNoteOpen(isAiNoteOpen);
-    } else {
-      setAiNoteOpen(false);
-      aiCorrectNoteCollapse.classList.add("hidden");
-      if (aiCorrectNoteModel) {
-        aiCorrectNoteModel.textContent = "";
-        aiCorrectNoteModel.classList.remove("is-fallback");
-        aiCorrectNoteModel.classList.add("hidden");
-      }
-    }
+  if (canShowChunkNote) {
+    populateAiCorrectNote(chunkNoteTargets, currentAiAnalysis.ai_correction);
+    hideAiCorrectNote(treeNoteTargets);
+    setAiNoteOpen(isAiNoteOpen);
+  } else if (canShowTreeNote) {
+    populateAiCorrectNote(treeNoteTargets, currentAiAnalysis.ai_correction);
+    hideAiCorrectNote(chunkNoteTargets);
+    setAiNoteOpen(isAiNoteOpen);
+  } else {
+    setAiNoteOpen(false);
+    hideAiCorrectNote(chunkNoteTargets);
+    hideAiCorrectNote(treeNoteTargets);
   }
 }
 
@@ -4417,6 +4495,7 @@ function resetAiCorrectionState() {
   currentAiAnalysis = null;
   currentAnalysisSource = "base";
   currentInterpretationKey = "tough";
+  currentAiNoteLocation = "chunk";
   isAiNoteOpen = false;
   clearAiCorrectError();
   setAiCorrectLoadingVisible(false);
@@ -4432,12 +4511,18 @@ function resetAiCorrectionState() {
     aiCorrectNoteToggleBtn.tabIndex = 0;
     aiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
   }
-  if (aiCorrectNoteCollapse) aiCorrectNoteCollapse.classList.add("hidden");
-  if (aiCorrectNoteModel) {
-    aiCorrectNoteModel.textContent = "";
-    aiCorrectNoteModel.classList.remove("is-fallback");
-    aiCorrectNoteModel.classList.add("hidden");
+  if (treeAiCorrectNoteToggleBtn) {
+    treeAiCorrectNoteToggleBtn.classList.add("hidden");
+    treeAiCorrectNoteToggleBtn.disabled = false;
   }
+  hideAiCorrectNote({
+    collapse: aiCorrectNoteCollapse,
+    model: aiCorrectNoteModel
+  });
+  hideAiCorrectNote({
+    collapse: treeAiCorrectNoteCollapse,
+    model: treeAiCorrectNoteModel
+  });
   setAiCorrectControlsDisabled(false);
   setAiCorrectBtnLabel("AI補正");
   if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AIでツリー補正";
@@ -4468,7 +4553,7 @@ function switchAnalysisSource(targetSource) {
   if (btn) btn.addEventListener("click", () => switchAnalysisSource("ai"));
 });
 
-async function runAiCorrection(triggerBtn = null) {
+async function runAiCorrection(triggerBtn = null, noteLocation = "chunk") {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
   if (isAiCorrectionBlockedByMode()) return;
 
@@ -4535,6 +4620,7 @@ async function runAiCorrection(triggerBtn = null) {
 
     currentAiAnalysis = data;
     currentAnalysisSource = "ai";
+    currentAiNoteLocation = noteLocation === "tree" ? "tree" : "chunk";
     isAiNoteOpen = false;
     aiCorrectAbortController = null;
     setAiCorrectLoadingVisible(false);
@@ -4565,10 +4651,10 @@ async function runAiCorrection(triggerBtn = null) {
 }
 
 if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", () => runAiCorrection(aiCorrectBtn));
+  aiCorrectBtn.addEventListener("click", () => runAiCorrection(aiCorrectBtn, "chunk"));
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection());
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection(null, "tree"));
 }
 
 // 4. 分析リクエストの送信
@@ -4688,7 +4774,8 @@ analyzeBtn.addEventListener("click", async () => {
         baseAnalysis: data,
         aiAnalysis: null,
         analysisSource: "base",
-        interpretationKey: "tough"
+        interpretationKey: "tough",
+        aiNoteLocation: "chunk"
       });
       if (paragraphSpeechPlayer) {
         const paraSegments = targetSentences.map((sentence, idx) => ({
@@ -4963,6 +5050,7 @@ function renderEnglishResult(data, options = {}) {
   currentAiAnalysis = null;
   currentAnalysisSource = "base";
   currentInterpretationKey = "tough";
+  currentAiNoteLocation = "chunk";
   clearAiCorrectError();
   updateAiCorrectionUi();
   renderEnglishAnalysisView(data);
