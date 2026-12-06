@@ -17,13 +17,369 @@ import {
 } from "./chunk_logic.js";
 
 // 等位接続グループ・同格グループの枠線クラスを結合して返すヘルパー
-function getChunkBorderClasses(coordGroup = null, apposGroup = null) {
+function getChunkBorderClasses(coordGroup = null, apposGroup = null, isCoordConjLink = false) {
     const classes = [];
     const coordCls = getCoordBorderClass(coordGroup);
-    if (coordCls) classes.push(coordCls);
+    if (coordCls) {
+        classes.push(coordCls);
+        if (isCoordConjLink) classes.push("coord-conj-link");
+    }
     const apposCls = getApposBorderClass(apposGroup);
     if (apposCls) classes.push(apposCls);
     return classes.join(" ");
+}
+
+const COORD_CONNECTOR_ROLES = new Set(["Conj", "M", "前置詞"]);
+
+const MID_COORD_CONNECTOR_RE =
+    /^(and|or|but|nor|yet|&|\/|but\s+(?:also|rather|not|still|even|then)|and\s+(?:also|not|yet|still|then|even)|or\s+(?:else|rather|not|even)|as\s+well\s+as|as\s+well|rather\s+than|more\s+than|other\s+than|instead\s+of|not\s+to\s+mention|let\s+alone|plus|versus|vs\.?)$/;
+
+const CONTEXT_MID_COORD_CONNECTOR_RE = /^(as|than|not|for|so)$/;
+
+const CORRELATIVE_CONTINUATION_RE = /^(also|rather|even|still|not|else|too|as\s+well)$/;
+
+const LEADING_CORRELATIVE_RULES = [
+    {
+        re: /^not\s+(?:only|just|merely|simply|solely|alone)$/,
+        matchesMid: () => true
+    },
+    {
+        re: /^not\s+(?:so|as)\s+much$/,
+        matchesMid: () => true
+    },
+    {
+        re: /^both$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^(and|&|as\s+well\s+as|and\s+also)$/.test(t))
+    },
+    {
+        re: /^either$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^(or|or\s+else|or\s+rather)$/.test(t))
+    },
+    {
+        re: /^neither$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^(nor|or)$/.test(t))
+    },
+    {
+        re: /^whether$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^(or|or\s+not|or\s+whether)$/.test(t))
+    },
+    {
+        re: /^not$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^(but|but\s+also|but\s+rather|rather\s+than|as)$/.test(t))
+    },
+    {
+        re: /^rather$/,
+        matchesMid: (midTexts) =>
+            midTexts.some((t) => /^than$/.test(t))
+    }
+];
+
+function normalizeCoordConnectorText(text) {
+    return String(text || "")
+        .toLowerCase()
+        .replace(/[’‘]/g, "'")
+        .replace(/^[,.;:!?()[\]{}—–―"“”]+|[,.;:!?()[\]{}—–―"“”]+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function isLeafCoordConnectorCandidate(item) {
+    if (!item || typeof item !== "object") return false;
+    if (Array.isArray(item.sub_chunks) && item.sub_chunks.length > 0) return false;
+    const safeRole = getSafeRoleClassName(item.role);
+    return COORD_CONNECTOR_ROLES.has(safeRole);
+}
+
+function isMidCoordConnectorChunk(item, allowContext = false) {
+    if (!isLeafCoordConnectorCandidate(item)) return false;
+    const norm = normalizeCoordConnectorText(item.text);
+    if (!norm) return false;
+    if (MID_COORD_CONNECTOR_RE.test(norm)) return true;
+    if (!allowContext) return false;
+    const safeRole = getSafeRoleClassName(item.role);
+    if (safeRole === "Conj") return true;
+    return /^(as|than|not)$/.test(norm);
+}
+
+function isConnectorLikeChunk(item) {
+    if (!isLeafCoordConnectorCandidate(item)) return false;
+    const norm = normalizeCoordConnectorText(item.text);
+    if (!norm) return false;
+    if (MID_COORD_CONNECTOR_RE.test(norm)) return true;
+    if (LEADING_CORRELATIVE_RULES.some((rule) => rule.re.test(norm))) return true;
+    const safeRole = getSafeRoleClassName(item.role);
+    if (safeRole === "Conj" && CONTEXT_MID_COORD_CONNECTOR_RE.test(norm)) return true;
+    return false;
+}
+
+function matchesLeadingCorrelative(text, midTexts) {
+    return LEADING_CORRELATIVE_RULES.some(
+        (rule) => rule.re.test(text) && rule.matchesMid(midTexts)
+    );
+}
+
+// 同一階層内の等位接続グループ (coord_group) を結ぶ接続詞・接続表現を汎用的に紐付けるヘルパー
+function computeCoordConjLinks(chunkList, parentHint = null) {
+    const linkMap = new Map();
+    const childHints = new Map();
+    if (!Array.isArray(chunkList) || chunkList.length === 0) {
+        return { linkMap, childHints };
+    }
+
+    const rawGroupIndices = new Map();
+    chunkList.forEach((item, idx) => {
+        if (item && hasCoordGroup(item.coord_group)) {
+            if (!rawGroupIndices.has(item.coord_group)) {
+                rawGroupIndices.set(item.coord_group, []);
+            }
+            rawGroupIndices.get(item.coord_group).push(idx);
+        }
+    });
+
+    const substantiveGroupIndices = new Map();
+    const allSubstantiveSet = new Set();
+
+    rawGroupIndices.forEach((indices, group) => {
+        let members = indices.filter((idx) => !isConnectorLikeChunk(chunkList[idx]));
+        if (members.length < 2) {
+            const nonMid = indices.filter(
+                (idx) => !isMidCoordConnectorChunk(chunkList[idx], false)
+            );
+            if (nonMid.length >= 2) {
+                members = nonMid;
+            }
+        }
+        if (members.length >= 2) {
+            substantiveGroupIndices.set(group, members);
+            members.forEach((idx) => allSubstantiveSet.add(idx));
+        }
+    });
+
+    const pairs = [];
+    substantiveGroupIndices.forEach((members, group) => {
+        for (let i = 0; i < members.length - 1; i++) {
+            pairs.push({
+                group,
+                left: members[i],
+                right: members[i + 1],
+                span: members[i + 1] - members[i]
+            });
+        }
+    });
+    pairs.sort((a, b) => a.span - b.span);
+
+    const groupMidTexts = new Map();
+    const pushMidText = (group, text) => {
+        if (!text) return;
+        if (!groupMidTexts.has(group)) {
+            groupMidTexts.set(group, []);
+        }
+        groupMidTexts.get(group).push(text);
+    };
+
+    pairs.forEach(({ group, left, right }) => {
+        let midIdx = -1;
+        for (let k = right - 1; k > left; k--) {
+            if (linkMap.has(k) || allSubstantiveSet.has(k)) continue;
+            if (isMidCoordConnectorChunk(chunkList[k], false)) {
+                midIdx = k;
+                break;
+            }
+        }
+
+        if (midIdx === -1) {
+            for (let k = right - 1; k > left; k--) {
+                if (linkMap.has(k) || allSubstantiveSet.has(k)) continue;
+                const isAdjacentToRight =
+                    k === right - 1 ||
+                    (k === right - 2 &&
+                        !linkMap.has(right - 1) &&
+                        !allSubstantiveSet.has(right - 1) &&
+                        isLeafCoordConnectorCandidate(chunkList[right - 1]) &&
+                        CORRELATIVE_CONTINUATION_RE.test(
+                            normalizeCoordConnectorText(chunkList[right - 1].text)
+                        ));
+                if (!isAdjacentToRight) continue;
+                if (isMidCoordConnectorChunk(chunkList[k], true)) {
+                    midIdx = k;
+                    break;
+                }
+            }
+        }
+
+        if (midIdx !== -1) {
+            linkMap.set(midIdx, group);
+            const normMid = normalizeCoordConnectorText(chunkList[midIdx].text);
+            const nextIdx = midIdx + 1;
+            if (
+                nextIdx < right &&
+                !linkMap.has(nextIdx) &&
+                !allSubstantiveSet.has(nextIdx) &&
+                isLeafCoordConnectorCandidate(chunkList[nextIdx]) &&
+                CORRELATIVE_CONTINUATION_RE.test(
+                    normalizeCoordConnectorText(chunkList[nextIdx].text)
+                )
+            ) {
+                linkMap.set(nextIdx, group);
+                pushMidText(
+                    group,
+                    `${normMid} ${normalizeCoordConnectorText(chunkList[nextIdx].text)}`
+                );
+            } else {
+                pushMidText(group, normMid);
+            }
+            return;
+        }
+
+        const rightItem = chunkList[right];
+        if (
+            rightItem &&
+            Array.isArray(rightItem.sub_chunks) &&
+            rightItem.sub_chunks.length > 0 &&
+            !childHints.has(right)
+        ) {
+            const sub0 = rightItem.sub_chunks[0];
+            if (isMidCoordConnectorChunk(sub0, true)) {
+                childHints.set(right, { type: "mid", coordGroup: group });
+                const normSub0 = normalizeCoordConnectorText(sub0.text);
+                const sub1 = rightItem.sub_chunks[1];
+                if (
+                    sub1 &&
+                    isLeafCoordConnectorCandidate(sub1) &&
+                    CORRELATIVE_CONTINUATION_RE.test(normalizeCoordConnectorText(sub1.text))
+                ) {
+                    pushMidText(
+                        group,
+                        `${normSub0} ${normalizeCoordConnectorText(sub1.text)}`
+                    );
+                } else {
+                    pushMidText(group, normSub0);
+                }
+            }
+        }
+    });
+
+    substantiveGroupIndices.forEach((members, group) => {
+        const firstIdx = members[0];
+        const midTexts = groupMidTexts.get(group) || [];
+        let foundLeading = false;
+
+        for (let len = 3; len >= 1; len--) {
+            const start = firstIdx - len;
+            if (start < 0) continue;
+            let ok = true;
+            const parts = [];
+            for (let k = start; k < firstIdx; k++) {
+                if (
+                    linkMap.has(k) ||
+                    allSubstantiveSet.has(k) ||
+                    !isLeafCoordConnectorCandidate(chunkList[k])
+                ) {
+                    ok = false;
+                    break;
+                }
+                const norm = normalizeCoordConnectorText(chunkList[k].text);
+                if (!norm) {
+                    ok = false;
+                    break;
+                }
+                parts.push(norm);
+            }
+            if (!ok) continue;
+            if (matchesLeadingCorrelative(parts.join(" "), midTexts)) {
+                for (let k = start; k < firstIdx; k++) {
+                    linkMap.set(k, group);
+                }
+                foundLeading = true;
+                break;
+            }
+        }
+
+        if (
+            !foundLeading &&
+            Array.isArray(chunkList[firstIdx].sub_chunks) &&
+            chunkList[firstIdx].sub_chunks.length > 0 &&
+            !childHints.has(firstIdx)
+        ) {
+            childHints.set(firstIdx, {
+                type: "leading",
+                coordGroup: group,
+                midTexts
+            });
+        }
+    });
+
+    if (parentHint && hasCoordGroup(parentHint.coordGroup)) {
+        if (parentHint.type === "leading") {
+            const midTexts = parentHint.midTexts || [];
+            for (let len = 3; len >= 1; len--) {
+                if (len > chunkList.length) continue;
+                let ok = true;
+                const parts = [];
+                for (let k = 0; k < len; k++) {
+                    if (
+                        linkMap.has(k) ||
+                        allSubstantiveSet.has(k) ||
+                        !isLeafCoordConnectorCandidate(chunkList[k])
+                    ) {
+                        ok = false;
+                        break;
+                    }
+                    const norm = normalizeCoordConnectorText(chunkList[k].text);
+                    if (!norm) {
+                        ok = false;
+                        break;
+                    }
+                    parts.push(norm);
+                }
+                if (!ok) continue;
+                if (matchesLeadingCorrelative(parts.join(" "), midTexts)) {
+                    for (let k = 0; k < len; k++) {
+                        linkMap.set(k, parentHint.coordGroup);
+                    }
+                    break;
+                }
+            }
+        } else if (parentHint.type === "mid") {
+            if (
+                !linkMap.has(0) &&
+                !allSubstantiveSet.has(0) &&
+                isMidCoordConnectorChunk(chunkList[0], true)
+            ) {
+                linkMap.set(0, parentHint.coordGroup);
+                if (
+                    chunkList.length > 1 &&
+                    !linkMap.has(1) &&
+                    !allSubstantiveSet.has(1) &&
+                    isLeafCoordConnectorCandidate(chunkList[1]) &&
+                    CORRELATIVE_CONTINUATION_RE.test(
+                        normalizeCoordConnectorText(chunkList[1].text)
+                    )
+                ) {
+                    linkMap.set(1, parentHint.coordGroup);
+                }
+            }
+        }
+    }
+
+    chunkList.forEach((item, idx) => {
+        if (
+            !linkMap.has(idx) &&
+            !allSubstantiveSet.has(idx) &&
+            item &&
+            hasCoordGroup(item.coord_group) &&
+            isConnectorLikeChunk(item)
+        ) {
+            linkMap.set(idx, item.coord_group);
+        }
+    });
+
+    return { linkMap, childHints };
 }
 
 // チャンクがカバーする非句読点トークンID配列を抽出するヘルパー
@@ -271,9 +627,9 @@ function decorateChunkTextWithPunct(rawText, chunk, validTokenIds, punctContext)
 }
 
 // 1つのインライン要素（先行詞や節内のチャンクチップ）を生成するヘルパー
-function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null, hlIds = "") {
+function createInlineChunkChip(text, roleLabel, colorClass, coordGroup = null, apposGroup = null, hlIds = "", isCoordConjLink = false) {
     const chip = document.createElement("div");
-    const borderCls = getChunkBorderClasses(coordGroup, apposGroup);
+    const borderCls = getChunkBorderClasses(coordGroup, apposGroup, isCoordConjLink);
     chip.className = `inline-chunk-item ${colorClass}${borderCls ? " " + borderCls : ""}`;
     if (hlIds) {
         chip.dataset.hlIds = hlIds;
@@ -299,8 +655,12 @@ const CORE_COLORED_ROLES = new Set([
 ]);
 
 // 修飾節・従属節の内部要素を展開するヘルパー（入れ子内でもS/V/O/C/Conj等は役割カラーを維持）
-export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null, punctContext = null) {
+export function appendFlattenedModifierItems(container, subChunkList, forceGrayScale, currentGrayLevel = 0, validTokenIds = null, punctContext = null, parentCoordHint = null) {
     const coordGrayMap = computeCoordGroupGrayMap(subChunkList, currentGrayLevel);
+    const { linkMap: coordConjLinkMap, childHints: coordChildHints } = computeCoordConjLinks(
+        subChunkList,
+        parentCoordHint
+    );
 
     subChunkList.forEach((item, idx) => {
         if (idx > 0) {
@@ -320,8 +680,20 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
             ? coordGrayMap[item.coord_group]
             : (hasSubs ? getChunkGrayLevel(item) : clampGrayLevel(currentGrayLevel));
         const itemShadeClass = `m-shade-${clampGrayLevel(itemGrayLevel)}`;
-        const itemBorderCls = getChunkBorderClasses(item.coord_group, item.appos_group);
+        const linkedCoordGroup = coordConjLinkMap.get(idx);
+        const isCoordConjLink = linkedCoordGroup !== undefined;
+        const effectiveCoordGroup = isCoordConjLink ? linkedCoordGroup : item.coord_group;
+        const itemBorderCls = getChunkBorderClasses(
+            effectiveCoordGroup,
+            item.appos_group,
+            isCoordConjLink
+        );
         const itemBorderSuffix = itemBorderCls ? ` ${itemBorderCls}` : "";
+        const itemChildHint =
+            coordChildHints.get(idx) ||
+            (subChunkList.length === 1 && hasAdnominalModifierSubChunk(item)
+                ? parentCoordHint
+                : null);
 
         if (hasSubs) {
             if (isCoordContainerRole(item.role)) {
@@ -330,7 +702,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const groupWrap = document.createElement("div");
                 groupWrap.className = `coord-block-group m-shade-${groupLv}${itemBorderSuffix}`;
                 applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv, validTokenIds, punctContext);
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, forceGrayScale, groupLv, validTokenIds, punctContext, itemChildHint);
                 container.appendChild(groupWrap);
             } else if (hasAdnominalModifierSubChunk(item)) {
                 // 節内の要素が「先行詞 + 関係詞節/前置詞句」等を持つ場合
@@ -338,6 +710,8 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                 const headLv = clampGrayLevel(hasCoordLv ? itemGrayLevel : currentGrayLevel);
                 const headShadeClass = `m-shade-${headLv}`;
                 const innerCoordMap = computeCoordGroupGrayMap(item.sub_chunks, headLv);
+                const { linkMap: innerConjLinkMap, childHints: innerChildHints } =
+                    computeCoordConjLinks(item.sub_chunks, itemChildHint);
                 const wrapInCoordBox = Boolean(itemBorderCls);
                 const targetContainer = wrapInCoordBox ? document.createElement("div") : container;
                 if (wrapInCoordBox) {
@@ -355,6 +729,12 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                         subSep.textContent = useEqual ? "＝" : "/";
                         targetContainer.appendChild(subSep);
                     }
+                    const subLinkedCoord = innerConjLinkMap.get(subIdx);
+                    const subIsCoordConjLink = subLinkedCoord !== undefined;
+                    const subEffectiveCoord = subIsCoordConjLink
+                        ? subLinkedCoord
+                        : sub.coord_group;
+                    const subChildHint = innerChildHints.get(subIdx) || null;
                     if (isAdnominalHeadSubChunk(sub, item)) {
                         const antColor = CORE_COLORED_ROLES.has(safeRole) ? `role-${safeRole}` : headShadeClass;
                         const antLabel = isRelMod
@@ -363,11 +743,15 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                                 ? getChunkDisplayRoleText(sub, true)
                                 : (sub.displayRoleLabel || item.displayRoleLabel || sub.role));
                         if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
-                            const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
+                            const subBorderCls = getChunkBorderClasses(
+                                subEffectiveCoord,
+                                sub.appos_group,
+                                subIsCoordConjLink
+                            );
                             const antWrap = document.createElement("div");
                             antWrap.className = `mod-clause-group ${antColor}${subBorderCls ? " " + subBorderCls : ""}`;
                             applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
-                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv, validTokenIds, punctContext);
+                            appendFlattenedModifierItems(antWrap, sub.sub_chunks, forceGrayScale, headLv, validTokenIds, punctContext, subChildHint);
                             const antRoleBadge = document.createElement("span");
                             antRoleBadge.className = "chunk-role";
                             antRoleBadge.textContent = antLabel;
@@ -379,9 +763,10 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                                     decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                     antLabel,
                                     antColor,
-                                    sub.coord_group,
+                                    subEffectiveCoord,
                                     sub.appos_group,
-                                    getChunkTokenIds(sub, validTokenIds).join(",")
+                                    getChunkTokenIds(sub, validTokenIds).join(","),
+                                    subIsCoordConjLink
                                 )
                             );
                         }
@@ -392,7 +777,11 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                                 innerCoordMap[sub.coord_group] !== undefined
                                 ? innerCoordMap[sub.coord_group]
                                 : getChunkGrayLevel(sub);
-                        const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
+                        const subBorderCls = getChunkBorderClasses(
+                            subEffectiveCoord,
+                            sub.appos_group,
+                            subIsCoordConjLink
+                        );
                         const isApposSub = isAppositiveChunk(sub);
                         const groupWrap = document.createElement("div");
                         groupWrap.className = isApposSub
@@ -400,9 +789,9 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                             : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
                         applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                         if (hasAdnominalModifierSubChunk(sub)) {
-                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext);
+                            appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext, subChildHint);
                         } else {
-                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext);
+                            appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext, subChildHint);
                         }
                         if (isApposSub || Boolean(sub.clause_type)) {
                             const subRoleBadge = document.createElement("span");
@@ -426,9 +815,10 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                                 decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                 getChunkDisplayRoleText(sub, true),
                                 subColorClass,
-                                sub.coord_group,
+                                subEffectiveCoord,
                                 sub.appos_group,
-                                getChunkTokenIds(sub, validTokenIds).join(",")
+                                getChunkTokenIds(sub, validTokenIds).join(","),
+                                subIsCoordConjLink
                             )
                         );
                         hasAppendedSub = true;
@@ -460,7 +850,7 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     groupWrap.className = `mod-clause-group m-shade-${subLv}${itemBorderSuffix}`;
                 }
                 applyChunkHlAttrs(groupWrap, item, validTokenIds, "group");
-                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv, validTokenIds, punctContext);
+                appendFlattenedModifierItems(groupWrap, item.sub_chunks, !allApposItems, subLv, validTokenIds, punctContext, itemChildHint);
                 const showGroupRoleBadge =
                     (item.displayRoleLabel && /真主語|真目的語/.test(item.displayRoleLabel)) ||
                     (isMainSkeletonGroup && !isApposGroup) ||
@@ -485,9 +875,10 @@ export function appendFlattenedModifierItems(container, subChunkList, forceGrayS
                     decorateChunkTextWithPunct(item.text, item, validTokenIds, punctContext),
                     roleLabel,
                     colorClass,
-                    item.coord_group,
+                    effectiveCoordGroup,
                     item.appos_group,
-                    getChunkTokenIds(item, validTokenIds).join(",")
+                    getChunkTokenIds(item, validTokenIds).join(","),
+                    isCoordConjLink
                 )
             );
         }
@@ -576,7 +967,7 @@ export function setNestedChunkExpanded(chunkBox, expanded, options = {}) {
 }
 
 // チャンク要素（展開ボタン付き・本文の核となるSVOC以外は階層ごとのグレー統一・並列要素同士は同色枠線）を生成する関数
-export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null, punctContext = null) {
+export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = null, punctContext = null, linkedCoordGroup = undefined, parentCoordHint = null) {
     const div = document.createElement("div");
     const safeRole = getSafeRoleClassName(chunk.role);
     const isMod = safeRole === "M" || safeRole === "関係詞" || safeRole === "間接疑問";
@@ -594,7 +985,13 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
     const outerGrayLevel = mappedGrayLevel;
     const boxRoleClass = isApposChunk ? "role-同格" : `role-${safeRole}`;
     const shadeClass = !isApposChunk && (isMod || isCoordContainer) ? ` m-shade-${clampGrayLevel(outerGrayLevel)}` : "";
-    const borderCls = getChunkBorderClasses(chunk.coord_group, chunk.appos_group);
+    const isCoordConjLink = linkedCoordGroup !== undefined;
+    const effectiveCoordGroup = isCoordConjLink ? linkedCoordGroup : chunk.coord_group;
+    const borderCls = getChunkBorderClasses(
+        effectiveCoordGroup,
+        chunk.appos_group,
+        isCoordConjLink
+    );
     const borderSuffix = borderCls ? ` ${borderCls}` : "";
     const displayChunkText = decorateChunkTextWithPunct(
         chunk.text,
@@ -645,6 +1042,8 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
             // 先行詞 + 関係詞節/接触節 または 被修飾語 + 分詞句/前置詞句 等 の構造
             const isRelMod = hasRelativeModifierSubChunk(chunk);
             const innerCoordMap = computeCoordGroupGrayMap(chunk.sub_chunks, chunkGrayLevel);
+            const { linkMap: innerConjLinkMap, childHints: innerChildHints } =
+                computeCoordConjLinks(chunk.sub_chunks, parentCoordHint);
             let hasAppendedAny = false;
 
             chunk.sub_chunks.forEach((sub, subIdx) => {
@@ -657,6 +1056,13 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                     subContainer.appendChild(sep);
                 }
 
+                const subLinkedCoord = innerConjLinkMap.get(subIdx);
+                const subIsCoordConjLink = subLinkedCoord !== undefined;
+                const subEffectiveCoord = subIsCoordConjLink
+                    ? subLinkedCoord
+                    : sub.coord_group;
+                const subChildHint = innerChildHints.get(subIdx) || null;
+
                 if (isAdnominalHeadSubChunk(sub, chunk)) {
                     // 被修飾語：Mチャンクなら外側のグレー(chunkGrayLevel)、S/O/Cなら元の骨格カラー
                     const antColorClass = isMod ? `m-shade-${clampGrayLevel(chunkGrayLevel)}` : `role-${safeRole}`;
@@ -666,11 +1072,15 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                             ? getChunkDisplayRoleText(sub, true)
                             : (sub.displayRoleLabel || chunk.displayRoleLabel || sub.role));
                     if (Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0) {
-                        const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
+                        const subBorderCls = getChunkBorderClasses(
+                            subEffectiveCoord,
+                            sub.appos_group,
+                            subIsCoordConjLink
+                        );
                         const antWrap = document.createElement("div");
                         antWrap.className = `mod-clause-group ${antColorClass}${subBorderCls ? " " + subBorderCls : ""}`;
                         applyChunkHlAttrs(antWrap, sub, validTokenIds, "group");
-                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel, validTokenIds, punctContext);
+                        appendFlattenedModifierItems(antWrap, sub.sub_chunks, isMod, chunkGrayLevel, validTokenIds, punctContext, subChildHint);
                         const antRoleBadge = document.createElement("span");
                         antRoleBadge.className = "chunk-role";
                         antRoleBadge.textContent = antLabel;
@@ -682,9 +1092,10 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                                 decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                                 antLabel,
                                 antColorClass,
-                                sub.coord_group,
+                                subEffectiveCoord,
                                 sub.appos_group,
-                                getChunkTokenIds(sub, validTokenIds).join(",")
+                                getChunkTokenIds(sub, validTokenIds).join(","),
+                                subIsCoordConjLink
                             )
                         );
                     }
@@ -696,7 +1107,11 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                             innerCoordMap[sub.coord_group] !== undefined
                             ? innerCoordMap[sub.coord_group]
                             : getChunkGrayLevel(sub);
-                    const subBorderCls = getChunkBorderClasses(sub.coord_group, sub.appos_group);
+                    const subBorderCls = getChunkBorderClasses(
+                        subEffectiveCoord,
+                        sub.appos_group,
+                        subIsCoordConjLink
+                    );
                     const isApposSub = isAppositiveChunk(sub);
                     const groupWrap = document.createElement("div");
                     groupWrap.className = isApposSub
@@ -704,9 +1119,9 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                         : `mod-clause-group m-shade-${clampGrayLevel(subLv)}${subBorderCls ? " " + subBorderCls : ""}`;
                     applyChunkHlAttrs(groupWrap, sub, validTokenIds, "group");
                     if (hasAdnominalModifierSubChunk(sub)) {
-                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext);
+                        appendFlattenedModifierItems(groupWrap, [sub], true, subLv, validTokenIds, punctContext, subChildHint);
                     } else {
-                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext);
+                        appendFlattenedModifierItems(groupWrap, sub.sub_chunks, true, subLv, validTokenIds, punctContext, subChildHint);
                     }
                     if (isApposSub || Boolean(sub.clause_type)) {
                         const subRoleBadge = document.createElement("span");
@@ -730,9 +1145,10 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
                             decorateChunkTextWithPunct(sub.text, sub, validTokenIds, punctContext),
                             getChunkDisplayRoleText(sub, true),
                             subColorClass,
-                            sub.coord_group,
+                            subEffectiveCoord,
                             sub.appos_group,
-                            getChunkTokenIds(sub, validTokenIds).join(",")
+                            getChunkTokenIds(sub, validTokenIds).join(","),
+                            subIsCoordConjLink
                         )
                     );
                     hasAppendedAny = true;
@@ -741,7 +1157,7 @@ export function createChunkElement(chunk, coordGrayMap = null, validTokenIds = n
         } else {
             // 名詞節・副詞節・分詞構文・付帯状況などの内部展開（主節直下の並列述部・並列節コンテナ内部は核となるSVOCカラーを維持）
             const useGrayForInner = !isCoordContainer && (isMod || Boolean(chunk.clause_type));
-            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel, validTokenIds, punctContext);
+            appendFlattenedModifierItems(subContainer, chunk.sub_chunks, useGrayForInner, chunkGrayLevel, validTokenIds, punctContext, parentCoordHint);
         }
 
         const toggleBtn = headerDiv.querySelector(".chunk-toggle-btn");
@@ -772,6 +1188,8 @@ export function renderChunks(chunksContainer, displayChunks, tokens = null) {
         : null;
     const punctContext = buildTokenPunctContext(tokens);
     const topCoordGrayMap = computeCoordGroupGrayMap(displayChunks, 2);
+    const { linkMap: topCoordConjLinkMap, childHints: topCoordChildHints } =
+        computeCoordConjLinks(displayChunks);
     chunksContainer.innerHTML = "";
     displayChunks.forEach((chunk, idx) => {
         if (idx > 0 && shouldUseEqualSep(displayChunks[idx - 1], chunk)) {
@@ -781,7 +1199,14 @@ export function renderChunks(chunksContainer, displayChunks, tokens = null) {
             chunksContainer.appendChild(eqSep);
         }
         chunksContainer.appendChild(
-            createChunkElement(chunk, topCoordGrayMap, validTokenIds, punctContext)
+            createChunkElement(
+                chunk,
+                topCoordGrayMap,
+                validTokenIds,
+                punctContext,
+                topCoordConjLinkMap.get(idx),
+                topCoordChildHints.get(idx) || null
+            )
         );
     });
 }

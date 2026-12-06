@@ -573,9 +573,15 @@
 }
 
 /* 等位接続グループ (coord_group) 用の底辺カラーライン＋底辺ティント */
-:is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border {
+:is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border:not(.coord-conj-link) {
     border-bottom: 3px solid var(--coord-color);
     background-image: linear-gradient(to top, var(--coord-tint) 0%, transparent 32px);
+}
+
+/* 等位接続グループを結ぶ接続詞・接続表現の上辺カラーライン＋ラベル色連動（背景グラデーションなし） */
+:is(.chunk-box, .inline-chunk-item, .mod-clause-group, .coord-block-group).coord-conj-link {
+    --role-border: var(--coord-color);
+    --role-badge: var(--coord-color);
 }
 
 .coord-border-1 {

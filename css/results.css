@@ -203,13 +203,23 @@ body.tree-fullscreen-open {
     font-size: 0.98rem;
     font-weight: 700;
     color: var(--text-secondary);
+    background: var(--bg-subtle);
+    border-bottom: 1px solid transparent;
     cursor: pointer;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
     list-style: none;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    outline: none;
+    transition: color 0.15s ease, border-bottom-color 0.22s ease;
+}
+
+.collapsible-summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
 }
 
 .collapsible-summary::-webkit-details-marker {
@@ -225,11 +235,11 @@ body.tree-fullscreen-open {
     border: 1px solid var(--border-base);
     padding: 4px 10px;
     border-radius: var(--radius-sm);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 details.collapsible-card.is-open > .collapsible-summary {
-    border-bottom: 1px solid var(--border-light);
-    background: var(--bg-subtle);
+    border-bottom-color: var(--border-light);
 }
 
 details.collapsible-card.is-open > .collapsible-summary::after {
@@ -241,7 +251,11 @@ details.collapsible-card.is-open > .collapsible-summary::after {
 
 @media (hover: hover) and (pointer: fine) {
     .collapsible-summary:hover {
-        background: var(--bg-muted);
+        color: var(--text-primary);
+    }
+
+    .collapsible-summary:hover::after {
+        border-color: var(--border-strong);
         color: var(--text-primary);
     }
 }
@@ -799,60 +813,6 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
     box-shadow:
         0 0 6px rgba(43, 122, 120, 0.75),
         0 0 0 2.5px rgba(43, 122, 120, 0.2);
-}
-
-/* ボタン押下時の放射バースト演出（電球・花火風） */
-.btn-burst-overlay {
-    position: fixed;
-    pointer-events: none;
-    overflow: visible;
-    z-index: 1200;
-}
-
-.btn-burst-ray {
-    fill: none;
-    stroke: #d99b26;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-dasharray: 0.55 1.6;
-    stroke-dashoffset: 0.56;
-    opacity: 0;
-    animation: btn-burst-ray-shoot 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    animation-delay: var(--burst-delay, 0ms);
-}
-
-.btn-burst-ray.is-sub {
-    stroke: #e4ba5d;
-    stroke-width: 1.6;
-}
-
-@keyframes btn-burst-ray-shoot {
-    0% {
-        stroke-dashoffset: 0.56;
-        opacity: 0;
-    }
-    18% {
-        stroke-dashoffset: 0.22;
-        opacity: 1;
-    }
-    50% {
-        stroke-dashoffset: -0.22;
-        opacity: 0.95;
-    }
-    82% {
-        stroke-dashoffset: -0.72;
-        opacity: 0.55;
-    }
-    100% {
-        stroke-dashoffset: -1.04;
-        opacity: 0;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .btn-burst-overlay {
-        display: none !important;
-    }
 }
 
 .ai-correct-error-box {

@@ -496,11 +496,6 @@ exampleBook = initExampleBook({
     if (!analyzeBtn.disabled) {
       analyzeBtn.click();
     }
-  },
-  onSaveToggle: (saved, _entry, triggerBtn) => {
-    if (saved && triggerBtn) {
-      triggerButtonBurst(triggerBtn);
-    }
   }
 });
 
@@ -969,86 +964,6 @@ if (treeExportSvgBtn) {
 }
 if (treeExportPngBtn) {
   treeExportPngBtn.addEventListener("click", exportTreeAsPng);
-}
-
-// ボタン押下時の放射バースト演出（電球・花火風）
-const activeButtonBursts = new WeakMap();
-
-function triggerButtonBurst(btn) {
-  if (!btn || typeof btn.getBoundingClientRect !== "function") return;
-  if (
-    window.matchMedia &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  ) {
-    return;
-  }
-
-  const prevBurst = activeButtonBursts.get(btn);
-  if (prevBurst) {
-    clearTimeout(prevBurst.timerId);
-    if (prevBurst.svg && prevBurst.svg.parentNode) {
-      prevBurst.svg.remove();
-    }
-    activeButtonBursts.delete(btn);
-  }
-
-  const rect = btn.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("class", "btn-burst-overlay");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
-  svg.style.left = `${rect.left}px`;
-  svg.style.top = `${rect.top}px`;
-  svg.style.width = `${rect.width}px`;
-  svg.style.height = `${rect.height}px`;
-
-  const w = rect.width;
-  const h = rect.height;
-  const diag = Math.SQRT1_2;
-
-  const rays = [
-    { x: -3, y: -3, dx: -diag, dy: -diag, len: 13, sub: false, delay: 0 },
-    { x: w + 3, y: -3, dx: diag, dy: -diag, len: 13, sub: false, delay: 0 },
-    { x: w + 3, y: h + 3, dx: diag, dy: diag, len: 13, sub: false, delay: 0 },
-    { x: -3, y: h + 3, dx: -diag, dy: diag, len: 13, sub: false, delay: 0 },
-    { x: w * 0.5, y: -4, dx: 0, dy: -1, len: 12, sub: false, delay: 0 },
-    { x: w * 0.5, y: h + 4, dx: 0, dy: 1, len: 12, sub: false, delay: 0 },
-    { x: -5, y: h * 0.5, dx: -1, dy: 0, len: 11, sub: false, delay: 15 },
-    { x: w + 5, y: h * 0.5, dx: 1, dy: 0, len: 11, sub: false, delay: 15 },
-    { x: w * 0.25, y: -4, dx: -0.24, dy: -0.97, len: 10, sub: true, delay: 25 },
-    { x: w * 0.75, y: -4, dx: 0.24, dy: -0.97, len: 10, sub: true, delay: 25 },
-    { x: w * 0.25, y: h + 4, dx: -0.24, dy: 0.97, len: 10, sub: true, delay: 25 },
-    { x: w * 0.75, y: h + 4, dx: 0.24, dy: 0.97, len: 10, sub: true, delay: 25 }
-  ];
-
-  rays.forEach((ray) => {
-    const line = document.createElementNS(svgNS, "line");
-    line.setAttribute("class", ray.sub ? "btn-burst-ray is-sub" : "btn-burst-ray");
-    line.setAttribute("pathLength", "1");
-    line.setAttribute("x1", ray.x.toFixed(1));
-    line.setAttribute("y1", ray.y.toFixed(1));
-    line.setAttribute("x2", (ray.x + ray.dx * ray.len).toFixed(1));
-    line.setAttribute("y2", (ray.y + ray.dy * ray.len).toFixed(1));
-    if (ray.delay > 0) {
-      line.style.setProperty("--burst-delay", `${ray.delay}ms`);
-    }
-    svg.appendChild(line);
-  });
-
-  document.body.appendChild(svg);
-  const timerId = setTimeout(() => {
-    if (svg.parentNode) {
-      svg.remove();
-    }
-    const current = activeButtonBursts.get(btn);
-    if (current && current.svg === svg) {
-      activeButtonBursts.delete(btn);
-    }
-  }, 540);
-  activeButtonBursts.set(btn, { svg, timerId });
 }
 
 // 3.3.4. 共通の下方向展開・収納アニメーション制御＆detailsカード開閉アニメーション
@@ -4144,7 +4059,6 @@ if (translateBtn) {
     if (translationLoading) translationLoading.classList.remove("hidden");
     translateBtn.disabled = true;
     translateBtn.textContent = "翻訳中...";
-    triggerButtonBurst(translateBtn);
 
     try {
       const response = await fetch(`${API_BASE_URL}/translate/english`, {
@@ -4553,7 +4467,7 @@ function switchAnalysisSource(targetSource) {
   if (btn) btn.addEventListener("click", () => switchAnalysisSource("ai"));
 });
 
-async function runAiCorrection(triggerBtn = null, noteLocation = "chunk") {
+async function runAiCorrection(noteLocation = "chunk") {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
   if (isAiCorrectionBlockedByMode()) return;
 
@@ -4575,7 +4489,6 @@ async function runAiCorrection(triggerBtn = null, noteLocation = "chunk") {
   setAiCorrectControlsDisabled(true);
   setAiCorrectBtnLabel("補正中...");
   if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "補正中...";
-  if (triggerBtn) triggerButtonBurst(triggerBtn);
 
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/english/ai-correct`, {
@@ -4651,10 +4564,10 @@ async function runAiCorrection(triggerBtn = null, noteLocation = "chunk") {
 }
 
 if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", () => runAiCorrection(aiCorrectBtn, "chunk"));
+  aiCorrectBtn.addEventListener("click", () => runAiCorrection("chunk"));
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection(null, "tree"));
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection("tree"));
 }
 
 // 4. 分析リクエストの送信
