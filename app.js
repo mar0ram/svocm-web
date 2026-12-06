@@ -233,11 +233,13 @@ const aiCorrectNoteBadge = document.getElementById("en-ai-correct-note-badge");
 const aiCorrectNoteCount = document.getElementById("en-ai-correct-note-count");
 const aiCorrectNoteModel = document.getElementById("en-ai-correct-note-model");
 const aiCorrectNoteText = document.getElementById("en-ai-correct-note-text");
+const aiCorrectNoteDetails = document.getElementById("en-ai-correct-note-details");
 const treeAiCorrectNote = document.getElementById("en-tree-ai-correct-note");
 const treeAiCorrectNoteBadge = document.getElementById("en-tree-ai-correct-note-badge");
 const treeAiCorrectNoteCount = document.getElementById("en-tree-ai-correct-note-count");
 const treeAiCorrectNoteModel = document.getElementById("en-tree-ai-correct-note-model");
 const treeAiCorrectNoteText = document.getElementById("en-tree-ai-correct-note-text");
+const treeAiCorrectNoteDetails = document.getElementById("en-tree-ai-correct-note-details");
 
 const aiSourceTabPill = createSlidingTabPill(aiSourceTabs, {
   buttonSelector: ".ai-source-btn",
@@ -251,10 +253,11 @@ let interpretationTabPill = null;
 
 let currentBaseAnalysis = null;
 let currentAiAnalysis = null;
-let currentAnalysisSource = "base";
+let currentChunkAnalysisSource = "base";
+let currentTreeAnalysisSource = "base";
 let currentInterpretationKey = "tough";
-let currentAiNoteLocation = "chunk";
-let isAiNoteOpen = false;
+let isChunkAiNoteOpen = false;
+let isTreeAiNoteOpen = false;
 let aiCorrectAbortController = null;
 
 // 1. ページ読み込み時の初期化とスリープ対策
@@ -463,8 +466,9 @@ exampleBook = initExampleBook({
     const tagSet = new Set();
     paragraphAnalysisCache.forEach((entry) => {
       if (!entry) return;
+      const chunkSource = entry.chunkAnalysisSource || entry.analysisSource;
       const data =
-        entry.analysisSource === "ai" && entry.aiAnalysis
+        chunkSource === "ai" && entry.aiAnalysis
           ? entry.aiAnalysis
           : entry.baseAnalysis;
       if (!data || typeof data !== "object") return;
@@ -846,7 +850,7 @@ function buildTreeExportFilename(ext) {
     .filter(Boolean)
     .slice(0, 5);
   const slug = words.length > 0 ? words.join("-").slice(0, 40) : "result";
-  const suffix = currentAnalysisSource === "ai" ? "_ai" : "";
+  const suffix = currentTreeAnalysisSource === "ai" ? "_ai" : "";
   return `syntax-tree_${slug}${suffix}.${ext}`;
 }
 
@@ -2012,8 +2016,9 @@ function abortActiveParagraphAnalyze() {
 function getCachedParagraphSentenceTokens(index) {
   const entry = paragraphAnalysisCache.get(index);
   if (!entry) return null;
+  const chunkSource = entry.chunkAnalysisSource || entry.analysisSource;
   const data =
-    entry.analysisSource === "ai" && entry.aiAnalysis
+    chunkSource === "ai" && entry.aiAnalysis
       ? entry.aiAnalysis
       : entry.baseAnalysis;
   if (!data || typeof data !== "object") return null;
@@ -2160,9 +2165,9 @@ function saveCurrentParagraphSentenceState() {
   paragraphAnalysisCache.set(loadedParagraphIndex, {
     baseAnalysis: currentBaseAnalysis,
     aiAnalysis: currentAiAnalysis,
-    analysisSource: currentAnalysisSource,
-    interpretationKey: currentInterpretationKey,
-    aiNoteLocation: currentAiNoteLocation
+    chunkAnalysisSource: currentChunkAnalysisSource,
+    treeAnalysisSource: currentTreeAnalysisSource,
+    interpretationKey: currentInterpretationKey
   });
   updateParagraphPreviewSentence(loadedParagraphIndex);
 }
@@ -2341,16 +2346,20 @@ function applyCachedParagraphSentence(entry, index) {
   loadedParagraphIndex = index;
   currentBaseAnalysis = entry.baseAnalysis;
   currentAiAnalysis = entry.aiAnalysis || null;
-  currentAnalysisSource =
-    entry.analysisSource === "ai" && entry.aiAnalysis ? "ai" : "base";
+  const savedChunkSource = entry.chunkAnalysisSource || entry.analysisSource;
+  const savedTreeSource = entry.treeAnalysisSource || entry.analysisSource;
+  currentChunkAnalysisSource =
+    savedChunkSource === "ai" && entry.aiAnalysis ? "ai" : "base";
+  currentTreeAnalysisSource =
+    savedTreeSource === "ai" && entry.aiAnalysis ? "ai" : "base";
   currentInterpretationKey = entry.interpretationKey || "tough";
-  currentAiNoteLocation = entry.aiNoteLocation === "tree" ? "tree" : "chunk";
-  isAiNoteOpen = false;
+  isChunkAiNoteOpen = false;
+  isTreeAiNoteOpen = false;
 
   updateAiCorrectionUi();
-  const targetData =
-    currentAnalysisSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
-  renderEnglishAnalysisView(targetData, currentInterpretationKey);
+  const chunkTargetData =
+    currentChunkAnalysisSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
+  renderEnglishAnalysisView(chunkTargetData, currentInterpretationKey);
 
   if (isStudyModeActive || (studyAutoStartCb && studyAutoStartCb.checked)) {
     setStudyMode(true, { step: 1 });
@@ -2431,9 +2440,9 @@ async function selectParagraphSentence(targetIndex, options = {}) {
     const entry = {
       baseAnalysis: data,
       aiAnalysis: null,
-      analysisSource: "base",
-      interpretationKey: "tough",
-      aiNoteLocation: "chunk"
+      chunkAnalysisSource: "base",
+      treeAnalysisSource: "base",
+      interpretationKey: "tough"
     };
     paragraphAnalysisCache.set(targetIndex, entry);
     updateParagraphPreviewSentence(targetIndex);
@@ -3958,7 +3967,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   const tokens = Array.isArray(options && options.tokens) ? options.tokens : [];
   const validTokens = tokens.filter((t) => t && t.pos !== "PUNCT");
   const punctContext = buildTranslationPunctContext(tokens);
-  const isAiView = currentAnalysisSource === "ai";
+  const isAiView = currentChunkAnalysisSource === "ai";
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
   const baseTranslationKey = `${interpKey}::${pattern}`;
@@ -4179,11 +4188,12 @@ function syncAiCorrectButtonAvailability() {
   [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
     if (btn) btn.disabled = triggerDisabled;
   });
+  const defaultTitle = "AIで構文解析・統語ツリーを検証・補正";
   if (aiCorrectBtn) {
-    aiCorrectBtn.title = blockReason || "AIで構文解析を検証・補正";
+    aiCorrectBtn.title = blockReason || defaultTitle;
   }
   if (treeAiCorrectBtn) {
-    treeAiCorrectBtn.title = blockReason || "AIで統語ツリーを検証・補正";
+    treeAiCorrectBtn.title = blockReason || defaultTitle;
   }
 }
 
@@ -4196,11 +4206,12 @@ function setAiCorrectControlsDisabled(disabled) {
   [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
     if (btn) btn.disabled = triggerDisabled;
   });
+  const defaultTitle = "AIで構文解析・統語ツリーを検証・補正";
   if (aiCorrectBtn) {
-    aiCorrectBtn.title = blockReason || "AIで構文解析を検証・補正";
+    aiCorrectBtn.title = blockReason || defaultTitle;
   }
   if (treeAiCorrectBtn) {
-    treeAiCorrectBtn.title = blockReason || "AIで統語ツリーを検証・補正";
+    treeAiCorrectBtn.title = blockReason || defaultTitle;
   }
 }
 
@@ -4212,50 +4223,249 @@ function setAiCorrectBtnLabel(text) {
   }
 }
 
-function setAiNoteOpen(open) {
-  isAiNoteOpen = Boolean(open);
-  const openChunk = isAiNoteOpen && currentAiNoteLocation !== "tree";
-  const openTree = isAiNoteOpen && currentAiNoteLocation === "tree";
-
+function setChunkAiNoteOpen(open) {
+  isChunkAiNoteOpen = Boolean(open);
   if (aiCorrectNoteCollapse) {
-    aiCorrectNoteCollapse.classList.toggle("is-open", openChunk);
-    aiCorrectNoteCollapse.setAttribute("aria-hidden", String(!openChunk));
+    aiCorrectNoteCollapse.classList.toggle("is-open", isChunkAiNoteOpen);
+    aiCorrectNoteCollapse.setAttribute("aria-hidden", String(!isChunkAiNoteOpen));
   }
   if (aiCorrectNoteToggleBtn) {
-    aiCorrectNoteToggleBtn.classList.toggle("is-open", openChunk);
-    aiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(openChunk));
-  }
-  if (treeAiCorrectNoteCollapse) {
-    treeAiCorrectNoteCollapse.classList.toggle("is-open", openTree);
-    treeAiCorrectNoteCollapse.setAttribute("aria-hidden", String(!openTree));
-  }
-  if (treeAiCorrectNoteToggleBtn) {
-    treeAiCorrectNoteToggleBtn.classList.toggle("is-open", openTree);
-    treeAiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(openTree));
+    aiCorrectNoteToggleBtn.classList.toggle("is-open", isChunkAiNoteOpen);
+    aiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(isChunkAiNoteOpen));
   }
 }
 
-[aiCorrectNoteToggleBtn, treeAiCorrectNoteToggleBtn].forEach((btn) => {
-  if (!btn) return;
-  btn.addEventListener("click", () => {
-    if (!currentAiAnalysis || currentAnalysisSource !== "ai") return;
-    setAiNoteOpen(!isAiNoteOpen);
-  });
-});
+function setTreeAiNoteOpen(open) {
+  isTreeAiNoteOpen = Boolean(open);
+  if (treeAiCorrectNoteCollapse) {
+    treeAiCorrectNoteCollapse.classList.toggle("is-open", isTreeAiNoteOpen);
+    treeAiCorrectNoteCollapse.setAttribute("aria-hidden", String(!isTreeAiNoteOpen));
+  }
+  if (treeAiCorrectNoteToggleBtn) {
+    treeAiCorrectNoteToggleBtn.classList.toggle("is-open", isTreeAiNoteOpen);
+    treeAiCorrectNoteToggleBtn.setAttribute("aria-expanded", String(isTreeAiNoteOpen));
+  }
+}
 
-function populateAiCorrectNote(targets, aiInfo) {
+if (aiCorrectNoteToggleBtn) {
+  aiCorrectNoteToggleBtn.addEventListener("click", () => {
+    if (!currentAiAnalysis || currentChunkAnalysisSource !== "ai") return;
+    setChunkAiNoteOpen(!isChunkAiNoteOpen);
+  });
+}
+
+if (treeAiCorrectNoteToggleBtn) {
+  treeAiCorrectNoteToggleBtn.addEventListener("click", () => {
+    if (!currentAiAnalysis || currentTreeAnalysisSource !== "ai") return;
+    setTreeAiNoteOpen(!isTreeAiNoteOpen);
+  });
+}
+
+function resolveAnalysisViewData(data, preferredKey = null) {
+  if (!data || typeof data !== "object") {
+    return { viewData: null, key: "tough", label: "" };
+  }
+  const interpretations = Array.isArray(data.interpretations) ? data.interpretations : [];
+  if (interpretations.length >= 2) {
+    const idx = preferredKey
+      ? Math.max(0, interpretations.findIndex((item) => item && item.key === preferredKey))
+      : 0;
+    const item = interpretations[idx] || interpretations[0];
+    return {
+      viewData: item,
+      key: (item && item.key) || "tough",
+      label: (item && (item.label || item.key)) || `解釈${idx + 1}`
+    };
+  }
+  return { viewData: data, key: "tough", label: "" };
+}
+
+function formatChunkDiffSummary(chunk) {
+  if (!chunk || typeof chunk !== "object") return "";
+  const role = String(chunk.role || "M").trim();
+  const clauseType = String(chunk.clause_type || "").trim();
+  const roleTag = clauseType ? `${role}(${clauseType})` : role;
+  const text = String(chunk.text || "").trim();
+  return `[${roleTag}] ${text}`;
+}
+
+function getChunkDiffSpanKey(chunk) {
+  if (chunk && Number.isFinite(chunk.start) && Number.isFinite(chunk.end)) {
+    return `${chunk.start}-${chunk.end}`;
+  }
+  return String((chunk && chunk.text) || "").trim().toLowerCase();
+}
+
+function buildChunkAiNoteDiffs(baseView, aiView) {
+  if (!baseView || !aiView) return [];
+  const diffs = [];
+
+  const basePattern = String(baseView.pattern || "").trim();
+  const aiPattern = String(aiView.pattern || "").trim();
+  if (basePattern && aiPattern && basePattern !== aiPattern) {
+    diffs.push({
+      label: "文型",
+      before: basePattern,
+      after: aiPattern
+    });
+  }
+
+  const baseChunks = Array.isArray(baseView.chunks)
+    ? baseView.chunks.filter((c) => c && typeof c === "object" && !c.is_equal_sep)
+    : [];
+  const aiChunks = Array.isArray(aiView.chunks)
+    ? aiView.chunks.filter((c) => c && typeof c === "object" && !c.is_equal_sep)
+    : [];
+
+  const baseBySpan = new Map();
+  baseChunks.forEach((c) => {
+    const key = getChunkDiffSpanKey(c);
+    if (key && !baseBySpan.has(key)) baseBySpan.set(key, c);
+  });
+  const aiBySpan = new Map();
+  aiChunks.forEach((c) => {
+    const key = getChunkDiffSpanKey(c);
+    if (key && !aiBySpan.has(key)) aiBySpan.set(key, c);
+  });
+
+  aiChunks.forEach((aChunk) => {
+    const key = getChunkDiffSpanKey(aChunk);
+    const bChunk = baseBySpan.get(key);
+    if (!bChunk) return;
+    const bRole = String(bChunk.role || "");
+    const aRole = String(aChunk.role || "");
+    const bClause = String(bChunk.clause_type || "");
+    const aClause = String(aChunk.clause_type || "");
+    if (bRole !== aRole || bClause !== aClause) {
+      diffs.push({
+        label: "役割変更",
+        before: formatChunkDiffSummary(bChunk),
+        after: formatChunkDiffSummary(aChunk)
+      });
+    }
+  });
+
+  const baseOnly = baseChunks.filter((c) => !aiBySpan.has(getChunkDiffSpanKey(c)));
+  const aiOnly = aiChunks.filter((c) => !baseBySpan.has(getChunkDiffSpanKey(c)));
+  if (baseOnly.length > 0 || aiOnly.length > 0) {
+    diffs.push({
+      label: "区切り変更",
+      before: baseOnly.map(formatChunkDiffSummary).join(" / ") || "なし",
+      after: aiOnly.map(formatChunkDiffSummary).join(" / ") || "なし"
+    });
+  }
+
+  return diffs;
+}
+
+function buildTreeAiNoteDiffs(baseView, aiView) {
+  if (!baseView || !aiView) return [];
+  const baseTokens = Array.isArray(baseView.tokens) ? baseView.tokens : [];
+  const aiTokens = Array.isArray(aiView.tokens) ? aiView.tokens : [];
+  const aiTokenById = new Map(
+    aiTokens.filter((t) => t && Number.isInteger(t.id)).map((t) => [t.id, t])
+  );
+
+  const diffs = [];
+  baseTokens.forEach((bt) => {
+    if (!bt || bt.pos === "PUNCT" || !Number.isInteger(bt.id)) return;
+    const at = aiTokenById.get(bt.id);
+    if (!at) return;
+
+    const bDep = String(bt.dep || "");
+    const aDep = String(at.dep || "");
+    const bHead = String(bt.head_text || "");
+    const aHead = String(at.head_text || "");
+    const bSvocm = String(bt.svocm || "");
+    const aSvocm = String(at.svocm || "");
+
+    if (bDep !== aDep || bHead !== aHead) {
+      diffs.push({
+        label: String(at.text || bt.text || `#${bt.id}`),
+        before: `${bDep}（係り先: ${bHead || "ROOT"}）`,
+        after: `${aDep}（係り先: ${aHead || "ROOT"}）`
+      });
+    } else if (bSvocm !== aSvocm) {
+      diffs.push({
+        label: String(at.text || bt.text || `#${bt.id}`),
+        before: `役割: ${bSvocm || "なし"}`,
+        after: `役割: ${aSvocm || "なし"}`
+      });
+    }
+  });
+
+  return diffs;
+}
+
+function renderAiNoteDetailsList(listEl, items, maxItems = 6) {
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  if (!Array.isArray(items) || items.length === 0) {
+    listEl.classList.add("hidden");
+    return;
+  }
+
+  const visibleItems = items.slice(0, maxItems);
+  visibleItems.forEach((item) => {
+    const li = document.createElement("li");
+    li.className = "ai-correct-note-detail-item";
+
+    if (item.label) {
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "ai-correct-note-detail-label";
+      labelSpan.textContent = item.label;
+      li.appendChild(labelSpan);
+    }
+    if (item.before) {
+      const beforeSpan = document.createElement("span");
+      beforeSpan.className = "ai-correct-note-detail-before";
+      beforeSpan.textContent = item.before;
+      li.appendChild(beforeSpan);
+
+      const arrowSpan = document.createElement("span");
+      arrowSpan.className = "ai-correct-note-detail-arrow";
+      arrowSpan.setAttribute("aria-hidden", "true");
+      arrowSpan.textContent = "→";
+      li.appendChild(arrowSpan);
+    }
+    if (item.after) {
+      const afterSpan = document.createElement("span");
+      afterSpan.className = "ai-correct-note-detail-after";
+      afterSpan.textContent = item.after;
+      li.appendChild(afterSpan);
+    }
+    listEl.appendChild(li);
+  });
+
+  if (items.length > maxItems) {
+    const moreLi = document.createElement("li");
+    moreLi.className = "ai-correct-note-detail-item";
+    moreLi.textContent = `ほか ${items.length - maxItems} 件の変更`;
+    listEl.appendChild(moreLi);
+  }
+
+  listEl.classList.remove("hidden");
+}
+
+function populateAiCorrectNote(targets, aiInfo, options = {}) {
   if (!targets || !targets.note || !targets.collapse) return;
   const changed = Boolean(aiInfo.changed);
-  const count = Array.isArray(aiInfo.applied_changes)
+  const appliedCount = Array.isArray(aiInfo.applied_changes)
     ? aiInfo.applied_changes.length
     : 0;
+  const detailItems = Array.isArray(options.details) ? options.details : [];
+  const badgeChangedLabel = options.badgeChangedLabel || "AI補正メモ";
+  const countText =
+    typeof options.countText === "string"
+      ? options.countText
+      : (changed ? `${appliedCount}箇所を補正` : "修正なし");
 
   targets.note.classList.toggle("is-no-change", !changed);
   if (targets.badge) {
-    targets.badge.textContent = changed ? "AI補正メモ" : "AIチェック完了";
+    targets.badge.textContent = changed ? badgeChangedLabel : "AIチェック完了";
   }
   if (targets.count) {
-    targets.count.textContent = changed ? `${count}箇所を補正` : "修正なし";
+    targets.count.textContent = countText;
   }
   if (targets.model) {
     const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
@@ -4285,6 +4495,7 @@ function populateAiCorrectNote(targets, aiInfo) {
   if (targets.text) {
     targets.text.textContent = aiInfo.summary || "";
   }
+  renderAiNoteDetailsList(targets.details, changed ? detailItems : [], options.maxDetails || 6);
   targets.collapse.classList.remove("hidden");
 }
 
@@ -4298,16 +4509,24 @@ function hideAiCorrectNote(targets) {
     targets.model.classList.remove("is-fallback");
     targets.model.classList.add("hidden");
   }
+  if (targets.details) {
+    targets.details.innerHTML = "";
+    targets.details.classList.add("hidden");
+  }
 }
 
 function updateAiCorrectionUi(options = {}) {
   const hasAi = Boolean(currentAiAnalysis);
-  const isAiActive = hasAi && currentAnalysisSource === "ai";
-  const animateTabs = Boolean(options && options.animateTabs);
-  const canShowNote = Boolean(isAiActive && currentAiAnalysis.ai_correction);
-  const showInTree = currentAiNoteLocation === "tree";
-  const canShowChunkNote = canShowNote && !showInTree;
-  const canShowTreeNote = canShowNote && showInTree;
+  const isChunkAiActive = hasAi && currentChunkAnalysisSource === "ai";
+  const isTreeAiActive = hasAi && currentTreeAnalysisSource === "ai";
+  const animateChunkTabs = Boolean(
+    options && (options.animateChunkTabs || options.animateTabs)
+  );
+  const animateTreeTabs = Boolean(
+    options && (options.animateTreeTabs || options.animateTabs)
+  );
+  const canShowChunkNote = Boolean(isChunkAiActive && currentAiAnalysis.ai_correction);
+  const canShowTreeNote = Boolean(isTreeAiActive && currentAiAnalysis.ai_correction);
 
   if (aiChunksControls) {
     aiChunksControls.classList.toggle("hidden", !hasAi);
@@ -4315,19 +4534,26 @@ function updateAiCorrectionUi(options = {}) {
   if (treeAiSourceTabs) {
     treeAiSourceTabs.classList.toggle("hidden", !hasAi);
   }
-  [sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
-    if (!btn) return;
-    btn.classList.toggle("active", !isAiActive);
-    btn.setAttribute("aria-pressed", String(!isAiActive));
-  });
-  [sourceAiBtn, treeSourceAiBtn].forEach((btn) => {
-    if (!btn) return;
-    btn.classList.toggle("active", isAiActive);
-    btn.setAttribute("aria-pressed", String(isAiActive));
-  });
+
+  if (sourceBaseBtn) {
+    sourceBaseBtn.classList.toggle("active", !isChunkAiActive);
+    sourceBaseBtn.setAttribute("aria-pressed", String(!isChunkAiActive));
+  }
+  if (sourceAiBtn) {
+    sourceAiBtn.classList.toggle("active", isChunkAiActive);
+    sourceAiBtn.setAttribute("aria-pressed", String(isChunkAiActive));
+  }
+  if (treeSourceBaseBtn) {
+    treeSourceBaseBtn.classList.toggle("active", !isTreeAiActive);
+    treeSourceBaseBtn.setAttribute("aria-pressed", String(!isTreeAiActive));
+  }
+  if (treeSourceAiBtn) {
+    treeSourceAiBtn.classList.toggle("active", isTreeAiActive);
+    treeSourceAiBtn.setAttribute("aria-pressed", String(isTreeAiActive));
+  }
 
   if (aiCorrectNoteToggleBtn) {
-    if (hasAi && !showInTree) {
+    if (hasAi) {
       aiCorrectNoteToggleBtn.classList.remove("hidden");
       aiCorrectNoteToggleBtn.classList.toggle("is-placeholder", !canShowChunkNote);
       aiCorrectNoteToggleBtn.disabled = !canShowChunkNote;
@@ -4348,14 +4574,17 @@ function updateAiCorrectionUi(options = {}) {
   }
 
   if (hasAi) {
-    if (animateTabs) {
+    if (animateChunkTabs) {
       aiSourceTabPill.sync({ animate: true });
+    }
+    if (animateTreeTabs) {
       treeAiSourceTabPill.sync({ animate: true });
-    } else {
+    }
+    if (!animateChunkTabs || !animateTreeTabs) {
       requestAnimationFrame(() => {
         if (!currentAiAnalysis) return;
-        aiSourceTabPill.sync({ animate: false });
-        treeAiSourceTabPill.sync({ animate: false });
+        if (!animateChunkTabs) aiSourceTabPill.sync({ animate: false });
+        if (!animateTreeTabs) treeAiSourceTabPill.sync({ animate: false });
       });
     }
   } else {
@@ -4364,9 +4593,10 @@ function updateAiCorrectionUi(options = {}) {
   }
 
   if (!aiCorrectAbortController) {
-    setAiCorrectBtnLabel(hasAi ? "AI再補正" : "AI補正");
+    const label = hasAi ? "AI再補正" : "AI補正";
+    setAiCorrectBtnLabel(label);
     if (treeAiCorrectBtn) {
-      treeAiCorrectBtn.textContent = hasAi ? "AIで再補正" : "AIでツリー補正";
+      treeAiCorrectBtn.textContent = label;
     }
   }
   syncAiCorrectButtonAvailability();
@@ -4377,7 +4607,8 @@ function updateAiCorrectionUi(options = {}) {
     badge: aiCorrectNoteBadge,
     count: aiCorrectNoteCount,
     model: aiCorrectNoteModel,
-    text: aiCorrectNoteText
+    text: aiCorrectNoteText,
+    details: aiCorrectNoteDetails
   };
   const treeNoteTargets = {
     collapse: treeAiCorrectNoteCollapse,
@@ -4385,20 +4616,61 @@ function updateAiCorrectionUi(options = {}) {
     badge: treeAiCorrectNoteBadge,
     count: treeAiCorrectNoteCount,
     model: treeAiCorrectNoteModel,
-    text: treeAiCorrectNoteText
+    text: treeAiCorrectNoteText,
+    details: treeAiCorrectNoteDetails
   };
 
+  const baseView = resolveAnalysisViewData(
+    currentBaseAnalysis,
+    currentInterpretationKey
+  ).viewData;
+  const aiView = resolveAnalysisViewData(
+    currentAiAnalysis,
+    currentInterpretationKey
+  ).viewData;
+
   if (canShowChunkNote) {
-    populateAiCorrectNote(chunkNoteTargets, currentAiAnalysis.ai_correction);
-    hideAiCorrectNote(treeNoteTargets);
-    setAiNoteOpen(isAiNoteOpen);
-  } else if (canShowTreeNote) {
-    populateAiCorrectNote(treeNoteTargets, currentAiAnalysis.ai_correction);
-    hideAiCorrectNote(chunkNoteTargets);
-    setAiNoteOpen(isAiNoteOpen);
+    const aiInfo = currentAiAnalysis.ai_correction;
+    const changed = Boolean(aiInfo.changed);
+    const chunkDiffs = changed ? buildChunkAiNoteDiffs(baseView, aiView) : [];
+    const chunkCountText = !changed
+      ? "修正なし"
+      : chunkDiffs.length > 0
+        ? `${chunkDiffs.length}件のチャンク変更`
+        : "チャンク構成は変更なし（ツリー参照）";
+    populateAiCorrectNote(chunkNoteTargets, aiInfo, {
+      badgeChangedLabel: "チャンクAI補正メモ",
+      countText: chunkCountText,
+      details: chunkDiffs,
+      maxDetails: 6
+    });
+    setChunkAiNoteOpen(isChunkAiNoteOpen);
   } else {
-    setAiNoteOpen(false);
+    setChunkAiNoteOpen(false);
     hideAiCorrectNote(chunkNoteTargets);
+  }
+
+  if (canShowTreeNote) {
+    const aiInfo = currentAiAnalysis.ai_correction;
+    const changed = Boolean(aiInfo.changed);
+    const treeDiffs = changed ? buildTreeAiNoteDiffs(baseView, aiView) : [];
+    const appliedCount = Array.isArray(aiInfo.applied_changes)
+      ? aiInfo.applied_changes.length
+      : 0;
+    const treeCountText = !changed
+      ? "修正なし"
+      : treeDiffs.length > 0
+        ? `${treeDiffs.length}語の依存関係を補正`
+        : `${appliedCount}箇所を補正`;
+    populateAiCorrectNote(treeNoteTargets, aiInfo, {
+      badgeChangedLabel: "ツリーAI補正メモ",
+      countText: treeCountText,
+      details: treeDiffs,
+      maxDetails: 8
+    });
+    setTreeAiNoteOpen(isTreeAiNoteOpen);
+  } else {
+    setTreeAiNoteOpen(false);
     hideAiCorrectNote(treeNoteTargets);
   }
 }
@@ -4407,17 +4679,19 @@ function resetAiCorrectionState() {
   abortActiveAiCorrection();
   currentBaseAnalysis = null;
   currentAiAnalysis = null;
-  currentAnalysisSource = "base";
+  currentChunkAnalysisSource = "base";
+  currentTreeAnalysisSource = "base";
   currentInterpretationKey = "tough";
-  currentAiNoteLocation = "chunk";
-  isAiNoteOpen = false;
+  isChunkAiNoteOpen = false;
+  isTreeAiNoteOpen = false;
   clearAiCorrectError();
   setAiCorrectLoadingVisible(false);
   aiSourceTabPill.reset();
   treeAiSourceTabPill.reset();
   if (aiChunksControls) aiChunksControls.classList.add("hidden");
   if (treeAiSourceTabs) treeAiSourceTabs.classList.add("hidden");
-  setAiNoteOpen(false);
+  setChunkAiNoteOpen(false);
+  setTreeAiNoteOpen(false);
   if (aiCorrectNoteToggleBtn) {
     aiCorrectNoteToggleBtn.classList.add("hidden");
     aiCorrectNoteToggleBtn.classList.remove("is-placeholder");
@@ -4431,43 +4705,67 @@ function resetAiCorrectionState() {
   }
   hideAiCorrectNote({
     collapse: aiCorrectNoteCollapse,
-    model: aiCorrectNoteModel
+    model: aiCorrectNoteModel,
+    details: aiCorrectNoteDetails
   });
   hideAiCorrectNote({
     collapse: treeAiCorrectNoteCollapse,
-    model: treeAiCorrectNoteModel
+    model: treeAiCorrectNoteModel,
+    details: treeAiCorrectNoteDetails
   });
   setAiCorrectControlsDisabled(false);
   setAiCorrectBtnLabel("AI補正");
-  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AIでツリー補正";
+  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AI補正";
 }
 
-function switchAnalysisSource(targetSource) {
-  if (targetSource === currentAnalysisSource) return;
+function switchChunkAnalysisSource(targetSource) {
+  if (targetSource === currentChunkAnalysisSource) return;
   if (targetSource === "ai" && !currentAiAnalysis) return;
   if (targetSource === "base" && !currentBaseAnalysis) return;
 
   clearAiCorrectError();
-  currentAnalysisSource = targetSource;
+  currentChunkAnalysisSource = targetSource;
   if (targetSource === "base") {
-    isAiNoteOpen = false;
+    isChunkAiNoteOpen = false;
   }
-  updateAiCorrectionUi({ animateTabs: true });
+  updateAiCorrectionUi({ animateChunkTabs: true });
   const targetData = targetSource === "ai" ? currentAiAnalysis : currentBaseAnalysis;
   renderEnglishAnalysisView(targetData, currentInterpretationKey, {
-    preserveViewState: true
+    preserveViewState: true,
+    renderTree: false
   });
   saveCurrentParagraphSentenceState();
 }
 
-[sourceBaseBtn, treeSourceBaseBtn].forEach((btn) => {
-  if (btn) btn.addEventListener("click", () => switchAnalysisSource("base"));
-});
-[sourceAiBtn, treeSourceAiBtn].forEach((btn) => {
-  if (btn) btn.addEventListener("click", () => switchAnalysisSource("ai"));
-});
+function switchTreeAnalysisSource(targetSource) {
+  if (targetSource === currentTreeAnalysisSource) return;
+  if (targetSource === "ai" && !currentAiAnalysis) return;
+  if (targetSource === "base" && !currentBaseAnalysis) return;
 
-async function runAiCorrection(noteLocation = "chunk") {
+  clearAiCorrectError();
+  currentTreeAnalysisSource = targetSource;
+  if (targetSource === "base") {
+    isTreeAiNoteOpen = false;
+  }
+  updateAiCorrectionUi({ animateTreeTabs: true });
+  renderCurrentSyntaxTree({ preserveViewState: true });
+  saveCurrentParagraphSentenceState();
+}
+
+if (sourceBaseBtn) {
+  sourceBaseBtn.addEventListener("click", () => switchChunkAnalysisSource("base"));
+}
+if (sourceAiBtn) {
+  sourceAiBtn.addEventListener("click", () => switchChunkAnalysisSource("ai"));
+}
+if (treeSourceBaseBtn) {
+  treeSourceBaseBtn.addEventListener("click", () => switchTreeAnalysisSource("base"));
+}
+if (treeSourceAiBtn) {
+  treeSourceAiBtn.addEventListener("click", () => switchTreeAnalysisSource("ai"));
+}
+
+async function runAiCorrection() {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
   if (isAiCorrectionBlockedByMode()) return;
 
@@ -4532,9 +4830,10 @@ async function runAiCorrection(noteLocation = "chunk") {
     }
 
     currentAiAnalysis = data;
-    currentAnalysisSource = "ai";
-    currentAiNoteLocation = noteLocation === "tree" ? "tree" : "chunk";
-    isAiNoteOpen = false;
+    currentChunkAnalysisSource = "ai";
+    currentTreeAnalysisSource = "ai";
+    isChunkAiNoteOpen = false;
+    isTreeAiNoteOpen = false;
     aiCorrectAbortController = null;
     setAiCorrectLoadingVisible(false);
     setAiCorrectControlsDisabled(false);
@@ -4564,10 +4863,10 @@ async function runAiCorrection(noteLocation = "chunk") {
 }
 
 if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", () => runAiCorrection("chunk"));
+  aiCorrectBtn.addEventListener("click", () => runAiCorrection());
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection("tree"));
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection());
 }
 
 // 4. 分析リクエストの送信
@@ -4686,9 +4985,9 @@ analyzeBtn.addEventListener("click", async () => {
       paragraphAnalysisCache.set(0, {
         baseAnalysis: data,
         aiAnalysis: null,
-        analysisSource: "base",
-        interpretationKey: "tough",
-        aiNoteLocation: "chunk"
+        chunkAnalysisSource: "base",
+        treeAnalysisSource: "base",
+        interpretationKey: "tough"
       });
       if (paragraphSpeechPlayer) {
         const paraSegments = targetSentences.map((sentence, idx) => ({
@@ -4770,20 +5069,67 @@ function restoreExpandedChunkStates(chunksContainer, expandedStates) {
   });
 }
 
-// 5. 英文分析結果の描画（単一解釈の描画と、両義ケースのタブ切り替え）
+// 5. 英文分析結果の描画（単一解釈の描画・統語ツリーの独立描画・両義ケースのタブ切り替え）
+function renderCurrentSyntaxTree(options = {}) {
+  const treeContainer = document.getElementById("en-tree");
+  if (!treeContainer) return;
+
+  const treeSourceData =
+    currentTreeAnalysisSource === "ai" && currentAiAnalysis
+      ? currentAiAnalysis
+      : currentBaseAnalysis;
+  if (!treeSourceData) return;
+
+  const { viewData } = resolveAnalysisViewData(treeSourceData, currentInterpretationKey);
+  if (!viewData) return;
+
+  const preserveViewState = Boolean(options && options.preserveViewState);
+  const savedTreeZoom = currentTreeZoom;
+  const savedScrollLeft = preserveViewState ? treeContainer.scrollLeft : 0;
+  const savedScrollTop = preserveViewState ? treeContainer.scrollTop : 0;
+  const savedHighlightIds = preserveViewState ? [...activeHighlightIds] : [];
+  const savedHighlightKey = preserveViewState ? activeHighlightKey : "";
+
+  const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
+  const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
+  const fullText = treeSourceData.text || currentRenderedText || "";
+
+  annotateSpecialRolesAndRelatives(clonedChunks, clonedTokens, fullText);
+
+  const treeResult = buildHierarchicalTreeSvg(clonedTokens, clonedChunks);
+  treeContainer.innerHTML = treeResult.svg;
+  baseTreeWidth = treeResult.width;
+  baseTreeHeight = treeResult.height;
+
+  if (preserveViewState) {
+    applyTreeZoom(savedTreeZoom);
+    treeContainer.scrollLeft = savedScrollLeft;
+    treeContainer.scrollTop = savedScrollTop;
+    if (savedHighlightIds.length > 0) {
+      applyCrossHighlight(savedHighlightIds, {
+        scrollTree: false,
+        sourceKey: savedHighlightKey
+      });
+    }
+  } else {
+    fitTreeToContainer();
+  }
+
+  applySpeechHighlight(activeSpeechChunk);
+  applySpeechWordProgress(activeSpeechWordProgress);
+  applySpeechStartAnchor(activeSpeechStartTokenId);
+}
+
 function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "", options = {}) {
   const preserveViewState = Boolean(options && options.preserveViewState);
+  const shouldRenderTree = options.renderTree !== false;
   const chunksContainer = document.getElementById("en-chunks");
-  const treeContainer = document.getElementById("en-tree");
 
   const savedExpandedChunks = preserveViewState
     ? captureExpandedChunkStates(chunksContainer)
     : [];
   const savedHighlightIds = preserveViewState ? [...activeHighlightIds] : [];
   const savedHighlightKey = preserveViewState ? activeHighlightKey : "";
-  const savedTreeZoom = currentTreeZoom;
-  const savedScrollLeft = preserveViewState && treeContainer ? treeContainer.scrollLeft : 0;
-  const savedScrollTop = preserveViewState && treeContainer ? treeContainer.scrollTop : 0;
 
   const clonedChunks = JSON.parse(JSON.stringify(viewData.chunks || []));
   const clonedTokens = JSON.parse(JSON.stringify(viewData.tokens || []));
@@ -4856,15 +5202,11 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
   // ③ 結果セクションを表示状態にしてから統語ツリーを描画し、通常時は全体フィット・切替時は倍率とスクロール位置を維持する
   enResult.classList.remove("hidden");
 
-  const treeResult = buildHierarchicalTreeSvg(clonedTokens, clonedChunks);
-  treeContainer.innerHTML = treeResult.svg;
-  baseTreeWidth = treeResult.width;
-  baseTreeHeight = treeResult.height;
+  if (shouldRenderTree) {
+    renderCurrentSyntaxTree({ preserveViewState });
+  }
 
   if (preserveViewState) {
-    applyTreeZoom(savedTreeZoom);
-    treeContainer.scrollLeft = savedScrollLeft;
-    treeContainer.scrollTop = savedScrollTop;
     if (savedHighlightIds.length > 0) {
       applyCrossHighlight(savedHighlightIds, {
         scrollTree: false,
@@ -4878,7 +5220,6 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
     }
   } else {
     clearCrossHighlight();
-    fitTreeToContainer();
   }
   applySpeechStartAnchor(activeSpeechStartTokenId);
 }
@@ -4928,6 +5269,7 @@ function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
           renderEnglishInterpretation(item, data.text, interpLabel, {
             preserveViewState: true
           });
+          updateAiCorrectionUi();
           saveCurrentParagraphSentenceState();
         });
         btnGroup.appendChild(btn);
@@ -4961,9 +5303,11 @@ function renderEnglishResult(data, options = {}) {
   const forceStudyMode = Boolean(options && options.forceStudyMode);
   currentBaseAnalysis = data;
   currentAiAnalysis = null;
-  currentAnalysisSource = "base";
+  currentChunkAnalysisSource = "base";
+  currentTreeAnalysisSource = "base";
   currentInterpretationKey = "tough";
-  currentAiNoteLocation = "chunk";
+  isChunkAiNoteOpen = false;
+  isTreeAiNoteOpen = false;
   clearAiCorrectError();
   updateAiCorrectionUi();
   renderEnglishAnalysisView(data);
