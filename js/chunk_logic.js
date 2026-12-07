@@ -713,8 +713,14 @@ export function getChunkGrayLevel(chunk) {
     return clampGrayLevel(maxRequiredLevel);
 }
 
+// ロール表記内の "Conj" を表示用ラベル「接続詞」へ変換するヘルパー
+export function formatRoleDisplayName(text) {
+    return String(text || "").replace(/\bConj\b/g, "接続詞");
+}
+
 // チャンクの表示用ロール文字列を取得するヘルパー
 export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
+    const displayRole = formatRoleDisplayName(chunk.role);
     if (
         includeClauseType &&
         isAppositiveChunk(chunk) &&
@@ -723,28 +729,32 @@ export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
         return "同格";
     }
     if (chunk.displayRoleLabel) {
+        const dispLabel = formatRoleDisplayName(chunk.displayRoleLabel);
         if (
             includeClauseType &&
             chunk.appos_link &&
-            !String(chunk.displayRoleLabel).includes("同格")
+            !dispLabel.includes("同格")
         ) {
-            return `${chunk.displayRoleLabel} (同格)`;
+            return `${dispLabel} (同格)`;
         }
-        return chunk.displayRoleLabel;
+        return dispLabel;
     }
     if (includeClauseType && chunk.clause_type) {
-        const baseLabel = String(chunk.clause_type).startsWith(String(chunk.role))
-            ? `${chunk.clause_type}`
-            : `${chunk.role} (${chunk.clause_type})`;
+        const clauseTypeStr = formatRoleDisplayName(chunk.clause_type);
+        const baseLabel =
+            String(chunk.clause_type).startsWith(String(chunk.role)) ||
+            clauseTypeStr.startsWith(displayRole)
+                ? `${clauseTypeStr}`
+                : `${displayRole} (${clauseTypeStr})`;
         if (chunk.appos_link && !baseLabel.includes("同格")) {
             return `${baseLabel} (同格)`;
         }
         return baseLabel;
     }
     if (includeClauseType && chunk.appos_link) {
-        return `${chunk.role} (同格)`;
+        return `${displayRole} (同格)`;
     }
-    return `${chunk.role}`;
+    return `${displayRole}`;
 }
 
 // チャンク範囲のトークン列からカンマ等を含む自然な英文テキストを復元するヘルパー

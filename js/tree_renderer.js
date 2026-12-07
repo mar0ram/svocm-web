@@ -4,6 +4,7 @@ import {
   clampGrayLevel,
   computeCoordGroupGrayMap,
   escapeHtml,
+  formatRoleDisplayName,
   getApposGroupColorIndex,
   getChunkDisplayRoleText,
   getChunkGrayLevel,
@@ -459,7 +460,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const parent = {
       x,
       level,
-      label,
+      label: formatRoleDisplayName(label),
       role: role || "Phrase",
       inModClause: isModNode,
       grayLevel: gLevel,
@@ -571,7 +572,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const isFinal = (i === rootNodes.length - 1);
       combined = mergeTwoNodes(combined, rootNodes[i], isFinal ? displayRole : "句", isFinal ? role : "Phrase", inModClause, grayLevel);
     }
-    combined.label = displayRole;
+    combined.label = formatRoleDisplayName(displayRole);
     combined.role = role;
     combined.inModClause = inModClause;
     combined.grayLevel = grayLevel;
@@ -1342,7 +1343,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     childNodes.forEach((cn) => {
       if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
     });
-    combined.label = nodeLabel;
+    combined.label = formatRoleDisplayName(nodeLabel);
     combined.role = item.role;
     combined.chunkRole = item.role;
     combined.clauseType = item.clauseType || null;
@@ -1621,7 +1622,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     svgContent += `<rect class="tree-group-box" x="${x}" y="${boxTopY}" width="${w}" height="${h}" rx="8" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
 
     if (grp.role !== "Other") {
-      const badgeLabel = grp.displayRole || grp.role;
+      const badgeLabel = formatRoleDisplayName(grp.displayRole || grp.role);
       const badgeW = Math.max(calcSvgTextWidth(badgeLabel, 11.5) + 16, 36);
       const badgeH = 20;
       const bx = x + w / 2 - badgeW / 2;
@@ -1659,7 +1660,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
     svgContent += `<g class="tree-hl-item tree-hl-bracket" data-hl-ids="${brIdsAttr}" data-hl-kind="bracket">`;
     svgContent += `<path class="tree-bracket-path" d="M ${x1} ${legTopY} L ${x1} ${bracketY} L ${x2} ${bracketY} L ${x2} ${legTopY}" fill="none" stroke="${strokeColor}" stroke-width="${strokeWidth}" stroke-linecap="round" />`;
-    const bText = br.label || `${br.role} (節)`;
+    const bText = formatRoleDisplayName(br.label || `${br.role} (節)`);
     const bw = Math.max(calcSvgTextWidth(bText, 11) + 24, 58);
     const bh = 22;
     svgContent += `<rect class="tree-bracket-badge" x="${midX - bw / 2}" y="${bracketY - bh / 2}" width="${bw}" height="${bh}" rx="8" fill="${st.badge}" />`;

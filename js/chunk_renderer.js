@@ -2,6 +2,7 @@ import {
     clampGrayLevel,
     computeCoordGroupGrayMap,
     escapeHtml,
+    formatRoleDisplayName,
     getApposBorderClass,
     getChunkDisplayRoleText,
     getChunkGrayLevel,
@@ -1430,7 +1431,7 @@ export function renderTokensTable(tbody, tokens) {
       <td><strong>${escapeHtml(t.text)}</strong></td>
       <td>${escapeHtml(t.lemma)}</td>
       <td>${escapeHtml(t.pos)}</td>
-      <td><strong>${escapeHtml(t.svocm)}</strong></td>
+      <td><strong>${escapeHtml(formatRoleDisplayName(t.svocm))}</strong></td>
       <td>${escapeHtml(t.dep)}</td>
       <td>${escapeHtml(t.head_text)}</td>
     `;

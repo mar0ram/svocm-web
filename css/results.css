@@ -932,21 +932,17 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
     }
 }
 
-.secondary-btn.speech-toggle-trigger-btn.is-active::before,
-.secondary-btn.study-mode-trigger-btn.is-active::before,
-.secondary-btn.coref-toggle-trigger-btn.is-active::before {
-    content: "";
-    position: absolute;
-    top: 5px;
-    right: 5px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: #d99b26;
-    box-shadow:
-        0 0 5px rgba(217, 155, 38, 0.75),
-        0 0 0 2px rgba(234, 179, 8, 0.2);
-    pointer-events: none;
+.secondary-btn.speech-toggle-trigger-btn .icon-fill-part,
+.secondary-btn.study-mode-trigger-btn .icon-fill-part,
+.secondary-btn.coref-toggle-trigger-btn .icon-fill-part {
+    fill: transparent;
+    transition: fill 0.15s ease;
+}
+
+.secondary-btn.speech-toggle-trigger-btn.is-active .icon-fill-part,
+.secondary-btn.study-mode-trigger-btn.is-active .icon-fill-part,
+.secondary-btn.coref-toggle-trigger-btn.is-active .icon-fill-part {
+    fill: #d99b26;
 }
 
 .secondary-btn.speech-toggle-trigger-btn.is-speaking {
@@ -966,11 +962,8 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
     }
 }
 
-.secondary-btn.speech-toggle-trigger-btn.is-speaking::before {
-    background: #2b7a78;
-    box-shadow:
-        0 0 6px rgba(43, 122, 120, 0.75),
-        0 0 0 2.5px rgba(43, 122, 120, 0.2);
+.secondary-btn.speech-toggle-trigger-btn.is-speaking .icon-fill-part {
+    fill: #2b7a78;
 }
 
 .ai-correct-error-box {
@@ -3335,15 +3328,19 @@ body.speech-pick-mode #en-tree .tree-hl-token {
     background: var(--primary);
 }
 
-.paragraph-preview-sentence.is-paragraph-speech-active {
-    background: #e0f2fe;
-    color: #0c4a6e;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.45);
-}
-
 .paragraph-preview-sentence.is-paragraph-speech-active .paragraph-preview-num {
     color: #ffffff;
     background: #0284c7;
+}
+
+.paragraph-preview-sentence .speech-word.is-speech-word-spoken {
+    color: #0284c7;
+}
+
+.paragraph-preview-sentence .speech-word.is-speech-word-active {
+    color: #0369a1;
+    background-color: rgba(14, 165, 233, 0.22);
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.22);
 }
 
 .paragraph-tab-btn.is-paragraph-speech-active {
