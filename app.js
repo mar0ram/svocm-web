@@ -146,6 +146,7 @@ let currentTreeZoom = 1.0;
 let baseTreeWidth = 520;
 let baseTreeHeight = 300;
 let isTreeFullscreen = false;
+let savedScrollBeforeTreeFullscreen = null;
 let currentRenderedText = "";
 let currentRenderedPattern = "";
 let currentRenderedGrammarCheck = [];
@@ -786,6 +787,14 @@ initTreeInteractions();
 function setTreeFullscreen(open) {
   const nextState = Boolean(open);
   if (isTreeFullscreen === nextState) return;
+
+  if (nextState) {
+    savedScrollBeforeTreeFullscreen = {
+      x: window.scrollX,
+      y: window.scrollY
+    };
+  }
+
   isTreeFullscreen = nextState;
 
   if (treeCard) {
@@ -798,6 +807,17 @@ function setTreeFullscreen(open) {
     treeFullscreenBtn.textContent = isTreeFullscreen ? "閉じる" : "全画面";
     treeFullscreenBtn.title = isTreeFullscreen ? "全画面を閉じる" : "全画面表示";
     treeFullscreenBtn.setAttribute("aria-pressed", String(isTreeFullscreen));
+  }
+
+  if (!isTreeFullscreen && savedScrollBeforeTreeFullscreen) {
+    const restorePos = savedScrollBeforeTreeFullscreen;
+    savedScrollBeforeTreeFullscreen = null;
+    window.scrollTo(restorePos.x, restorePos.y);
+    requestAnimationFrame(() => {
+      fitTreeToContainer();
+      window.scrollTo(restorePos.x, restorePos.y);
+    });
+    return;
   }
 
   requestAnimationFrame(() => {
@@ -1522,9 +1542,7 @@ function setStudyMode(active, options = {}) {
     currentStudyStep = targetStep;
     document.body.classList.add("study-mode-active");
     if (studyModeBar) {
-      setSmoothCollapseOpen(studyModeBar, true, {
-        animate: !(options && options.silent)
-      });
+      setSmoothCollapseOpen(studyModeBar, true, { animate: false });
     }
     if (studyModeBtn) {
       studyModeBtn.classList.add("is-active");
@@ -1549,9 +1567,7 @@ function setStudyMode(active, options = {}) {
     delete document.body.dataset.studyStep;
     syncPatternBadgeDisplay();
     if (studyModeBar) {
-      setSmoothCollapseOpen(studyModeBar, false, {
-        animate: !(options && options.silent)
-      });
+      setSmoothCollapseOpen(studyModeBar, false, { animate: false });
     }
     if (studyPlainSentence) studyPlainSentence.classList.add("hidden");
     if (studyModeBtn) {

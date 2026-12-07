@@ -721,58 +721,70 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
     background-image: linear-gradient(to top, var(--appos-tint) 0%, transparent 32px);
 }
 
-/* 日本語訳入れ子内部の枠線色（グレー系以外を同系色で薄め、最上位の文の骨格を目立たせる） */
+/* 日本語訳入れ子内部の枠線・ラベル色（グレー系以外を落ち着いた低彩度の薄めトーンにし、最上位の文の骨格を目立たせる） */
 .translation-sub-chunks .role-S,
 .translation-sub-chunks .role-s {
-    --role-border: #93c5fd;
+    --role-border: #9db2c8;
+    --role-badge: #6f89a6;
 }
 
 .translation-sub-chunks .role-V,
 .translation-sub-chunks .role-v,
 .translation-sub-chunks .role-VC {
-    --role-border: #fca5a5;
+    --role-border: #cfa4a4;
+    --role-badge: #a67478;
 }
 
 .translation-sub-chunks .role-O,
 .translation-sub-chunks .role-o {
-    --role-border: #86efac;
+    --role-border: #9ec0ac;
+    --role-badge: #6b8f7a;
 }
 
 .translation-sub-chunks .role-C,
 .translation-sub-chunks .role-c {
-    --role-border: #fcd34d;
+    --role-border: #cfba94;
+    --role-badge: #9c8257;
 }
 
 .translation-sub-chunks .role-強調部分 {
-    --role-border: #d2b496;
+    --role-border: #c4b3a3;
+    --role-badge: #8f7965;
 }
 
 .translation-sub-chunks .role-同格 {
-    --role-border: #d8b4fe;
+    --role-border: #bbaec9;
+    --role-badge: #8a799e;
 }
 
 .translation-sub-chunks .role-Conj {
-    --role-border: #c4b5fd;
+    --role-border: #b3add0;
+    --role-badge: #7d769e;
 }
 
 .translation-sub-chunks .coord-border-1 {
-    --coord-nested-color: #7ec9da;
+    --coord-nested-color: #93b8c2;
+    --coord-tint: rgba(147, 184, 194, 0.1);
 }
 
 .translation-sub-chunks .coord-border-2 {
-    --coord-nested-color: #f29bc2;
+    --coord-nested-color: #cba3b5;
+    --coord-tint: rgba(203, 163, 181, 0.1);
 }
 
 .translation-sub-chunks .coord-border-3 {
-    --coord-nested-color: #a5b4fc;
+    --coord-nested-color: #a9add1;
+    --coord-tint: rgba(169, 173, 209, 0.1);
 }
 
 .translation-sub-chunks .coord-border-4 {
-    --coord-nested-color: #fdba74;
+    --coord-nested-color: #d2ae96;
+    --coord-tint: rgba(210, 174, 150, 0.1);
 }
 
 .translation-sub-chunks .coord-border-5 {
-    --coord-nested-color: #b2d186;
+    --coord-nested-color: #aec093;
+    --coord-tint: rgba(174, 192, 147, 0.1);
 }
 
 .translation-sub-chunks :is(.translation-chunk-item, .translation-chunk-group).coord-border {
@@ -780,19 +792,23 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 .translation-sub-chunks .appos-border-1 {
-    --appos-nested-color: #d8b4fe;
+    --appos-nested-color: #bbaec9;
+    --appos-tint: rgba(187, 174, 201, 0.1);
 }
 
 .translation-sub-chunks .appos-border-2 {
-    --appos-nested-color: #e9a8f2;
+    --appos-nested-color: #c9abc9;
+    --appos-tint: rgba(201, 171, 201, 0.1);
 }
 
 .translation-sub-chunks .appos-border-3 {
-    --appos-nested-color: #cfaec6;
+    --appos-nested-color: #c2aebc;
+    --appos-tint: rgba(194, 174, 188, 0.11);
 }
 
 .translation-sub-chunks .appos-border-4 {
-    --appos-nested-color: #c4b5fd;
+    --appos-nested-color: #b3add0;
+    --appos-tint: rgba(179, 173, 208, 0.1);
 }
 
 .translation-sub-chunks :is(.translation-chunk-item, .translation-chunk-group).appos-border {
@@ -1404,6 +1420,15 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 /* 段階表示（サイトトランスレーション／精読テスト）モード */
+.study-mode-collapse {
+    transition: none;
+}
+
+.study-mode-collapse > .smooth-collapse-inner > .smooth-collapse-content {
+    transform: none;
+    transition: none;
+}
+
 .study-mode-collapse.is-open {
     margin-bottom: 16px;
 }

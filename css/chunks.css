@@ -851,58 +851,75 @@
     --appos-tint: rgba(139, 92, 246, 0.14);
 }
 
-/* 入れ子内部の枠線色（グレー系以外を同系色で薄め、最上位の文の骨格を目立たせる） */
+/* 入れ子内部の枠線・ラベル色（グレー系以外を落ち着いた低彩度の薄めトーンにし、最上位の文の骨格を目立たせる） */
 .sub-chunks-container .role-S,
 .sub-chunks-container .role-s {
-    --role-border: #93c5fd;
+    --role-border: #9db2c8;
+    --role-badge: #6f89a6;
 }
 
 .sub-chunks-container .role-V,
 .sub-chunks-container .role-v,
 .sub-chunks-container .role-VC {
-    --role-border: #fca5a5;
+    --role-border: #cfa4a4;
+    --role-badge: #a67478;
 }
 
 .sub-chunks-container .role-O,
 .sub-chunks-container .role-o {
-    --role-border: #86efac;
+    --role-border: #9ec0ac;
+    --role-badge: #6b8f7a;
 }
 
 .sub-chunks-container .role-C,
 .sub-chunks-container .role-c {
-    --role-border: #fcd34d;
+    --role-border: #cfba94;
+    --role-badge: #9c8257;
 }
 
 .sub-chunks-container .role-強調部分 {
-    --role-border: #d2b496;
+    --role-border: #c4b3a3;
+    --role-badge: #8f7965;
 }
 
 .sub-chunks-container .role-同格 {
-    --role-border: #d8b4fe;
+    --role-border: #bbaec9;
+    --role-badge: #8a799e;
 }
 
 .sub-chunks-container .role-Conj {
-    --role-border: #c4b5fd;
+    --role-border: #b3add0;
+    --role-badge: #7d769e;
 }
 
 .sub-chunks-container .coord-border-1 {
-    --coord-nested-color: #7ec9da;
+    --coord-nested-color: #93b8c2;
+    --coord-nested-badge: #638a94;
+    --coord-tint: rgba(147, 184, 194, 0.1);
 }
 
 .sub-chunks-container .coord-border-2 {
-    --coord-nested-color: #f29bc2;
+    --coord-nested-color: #cba3b5;
+    --coord-nested-badge: #9e6f84;
+    --coord-tint: rgba(203, 163, 181, 0.1);
 }
 
 .sub-chunks-container .coord-border-3 {
-    --coord-nested-color: #a5b4fc;
+    --coord-nested-color: #a9add1;
+    --coord-nested-badge: #767ba3;
+    --coord-tint: rgba(169, 173, 209, 0.1);
 }
 
 .sub-chunks-container .coord-border-4 {
-    --coord-nested-color: #fdba74;
+    --coord-nested-color: #d2ae96;
+    --coord-nested-badge: #a4795c;
+    --coord-tint: rgba(210, 174, 150, 0.1);
 }
 
 .sub-chunks-container .coord-border-5 {
-    --coord-nested-color: #b2d186;
+    --coord-nested-color: #aec093;
+    --coord-nested-badge: #7b8e5e;
+    --coord-tint: rgba(174, 192, 147, 0.1);
 }
 
 .sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border:not(.coord-conj-link) {
@@ -911,22 +928,27 @@
 
 .sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-conj-link {
     --role-border: var(--coord-nested-color, var(--coord-color));
+    --role-badge: var(--coord-nested-badge, var(--coord-nested-color, var(--coord-color)));
 }
 
 .sub-chunks-container .appos-border-1 {
-    --appos-nested-color: #d8b4fe;
+    --appos-nested-color: #bbaec9;
+    --appos-tint: rgba(187, 174, 201, 0.1);
 }
 
 .sub-chunks-container .appos-border-2 {
-    --appos-nested-color: #e9a8f2;
+    --appos-nested-color: #c9abc9;
+    --appos-tint: rgba(201, 171, 201, 0.1);
 }
 
 .sub-chunks-container .appos-border-3 {
-    --appos-nested-color: #cfaec6;
+    --appos-nested-color: #c2aebc;
+    --appos-tint: rgba(194, 174, 188, 0.11);
 }
 
 .sub-chunks-container .appos-border-4 {
-    --appos-nested-color: #c4b5fd;
+    --appos-nested-color: #b3add0;
+    --appos-tint: rgba(179, 173, 208, 0.1);
 }
 
 .sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).appos-border {
@@ -938,13 +960,26 @@
     display: flex;
     flex-wrap: wrap;
     gap: 14px;
-    font-size: 0.85rem;
+    font-size: 0.76rem;
     color: var(--text-muted);
     padding-top: 8px;
 }
 
+.legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    line-height: 1.25;
+}
+
 .legend-item b {
-    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.74rem;
+    font-weight: 800;
+    line-height: 1.25;
+    padding: 1px 6px;
     border-radius: 4px;
     background-color: var(--role-badge);
     color: #ffffff;
