@@ -851,6 +851,88 @@
     --appos-tint: rgba(139, 92, 246, 0.14);
 }
 
+/* 入れ子内部の枠線色（グレー系以外を同系色で薄め、最上位の文の骨格を目立たせる） */
+.sub-chunks-container .role-S,
+.sub-chunks-container .role-s {
+    --role-border: #93c5fd;
+}
+
+.sub-chunks-container .role-V,
+.sub-chunks-container .role-v,
+.sub-chunks-container .role-VC {
+    --role-border: #fca5a5;
+}
+
+.sub-chunks-container .role-O,
+.sub-chunks-container .role-o {
+    --role-border: #86efac;
+}
+
+.sub-chunks-container .role-C,
+.sub-chunks-container .role-c {
+    --role-border: #fcd34d;
+}
+
+.sub-chunks-container .role-強調部分 {
+    --role-border: #d2b496;
+}
+
+.sub-chunks-container .role-同格 {
+    --role-border: #d8b4fe;
+}
+
+.sub-chunks-container .role-Conj {
+    --role-border: #c4b5fd;
+}
+
+.sub-chunks-container .coord-border-1 {
+    --coord-nested-color: #7ec9da;
+}
+
+.sub-chunks-container .coord-border-2 {
+    --coord-nested-color: #f29bc2;
+}
+
+.sub-chunks-container .coord-border-3 {
+    --coord-nested-color: #a5b4fc;
+}
+
+.sub-chunks-container .coord-border-4 {
+    --coord-nested-color: #fdba74;
+}
+
+.sub-chunks-container .coord-border-5 {
+    --coord-nested-color: #b2d186;
+}
+
+.sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border:not(.coord-conj-link) {
+    border-bottom-color: var(--coord-nested-color, var(--coord-color));
+}
+
+.sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-conj-link {
+    --role-border: var(--coord-nested-color, var(--coord-color));
+}
+
+.sub-chunks-container .appos-border-1 {
+    --appos-nested-color: #d8b4fe;
+}
+
+.sub-chunks-container .appos-border-2 {
+    --appos-nested-color: #e9a8f2;
+}
+
+.sub-chunks-container .appos-border-3 {
+    --appos-nested-color: #cfaec6;
+}
+
+.sub-chunks-container .appos-border-4 {
+    --appos-nested-color: #c4b5fd;
+}
+
+.sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).appos-border {
+    border-bottom-color: var(--appos-nested-color, var(--appos-color));
+}
+
 /* 凡例 */
 .legend {
     display: flex;

@@ -408,7 +408,7 @@ if (clearBtn) {
     enResult.classList.add("hidden");
     resetTranslationView();
     resetAiCorrectionState();
-    inputText.focus();
+    inputText.focus({ preventScroll: true });
   });
 }
 
@@ -528,7 +528,7 @@ initOcrModal({
     inputText.value = selectedText;
     errorBox.classList.add("hidden");
     if (warningBox) warningBox.classList.add("hidden");
-    inputText.focus();
+    inputText.focus({ preventScroll: true });
   },
   onAnalyzeText: (selectedText) => {
     inputText.value = selectedText;
@@ -1191,6 +1191,177 @@ function initToolDocks() {
 }
 
 initToolDocks();
+
+// 3.3.4c. 全ボタン共通のクリック位置固定（押下時にページがスクロールしてずれるのを防止）
+function initButtonScrollAnchor() {
+  let baseBodyPaddingBottom = null;
+  let currentSpacerPx = 0;
+  let activeAnchor = null;
+  let rafId = 0;
+  let isAdjustingScroll = false;
+
+  function ensureBasePaddingBottom() {
+    if (baseBodyPaddingBottom === null) {
+      baseBodyPaddingBottom =
+        parseFloat(window.getComputedStyle(document.body).paddingBottom) || 0;
+    }
+    return baseBodyPaddingBottom;
+  }
+
+  function setBottomSpacer(px) {
+    const nextPx = Math.max(0, Math.ceil(Number(px) || 0));
+    if (nextPx === currentSpacerPx) return;
+    const basePx = ensureBasePaddingBottom();
+    currentSpacerPx = nextPx;
+    document.body.style.paddingBottom =
+      nextPx > 0 ? `${basePx + nextPx}px` : "";
+  }
+
+  function shrinkSpacerIfPossible() {
+    if (currentSpacerPx <= 0) return;
+    if (
+      document.body.classList.contains("modal-open") ||
+      document.body.classList.contains("tree-fullscreen-open")
+    ) {
+      return;
+    }
+    const naturalHeight =
+      document.documentElement.scrollHeight - currentSpacerPx;
+    const minNeeded = Math.max(
+      0,
+      Math.ceil(window.scrollY + window.innerHeight - naturalHeight)
+    );
+    if (minNeeded < currentSpacerPx) {
+      setBottomSpacer(minNeeded);
+    }
+  }
+
+  function stopTracking() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    activeAnchor = null;
+  }
+
+  function syncAnchorPosition() {
+    if (!activeAnchor) return;
+    if (
+      document.body.classList.contains("modal-open") ||
+      document.body.classList.contains("tree-fullscreen-open")
+    ) {
+      stopTracking();
+      return;
+    }
+
+    const { btn, beforeTop, beforeScrollY } = activeAnchor;
+    let targetScrollY = beforeScrollY;
+    if (btn && btn.isConnected && btn.getClientRects().length > 0) {
+      const afterTop = btn.getBoundingClientRect().top;
+      const deltaY = afterTop - beforeTop;
+      targetScrollY = Math.max(0, window.scrollY + deltaY);
+    }
+
+    const naturalHeight =
+      document.documentElement.scrollHeight - currentSpacerPx;
+    const maxNaturalScrollY = Math.max(0, naturalHeight - window.innerHeight);
+    const neededSpacer =
+      targetScrollY > maxNaturalScrollY
+        ? Math.ceil(targetScrollY - maxNaturalScrollY)
+        : 0;
+
+    if (neededSpacer !== currentSpacerPx) {
+      setBottomSpacer(neededSpacer);
+    }
+
+    if (Math.abs(window.scrollY - targetScrollY) >= 0.5) {
+      isAdjustingScroll = true;
+      window.scrollTo(window.scrollX, targetScrollY);
+      isAdjustingScroll = false;
+    }
+  }
+
+  function runTrackingFrame(now) {
+    if (!activeAnchor) {
+      rafId = 0;
+      return;
+    }
+    syncAnchorPosition();
+    if (now < activeAnchor.endTime) {
+      rafId = requestAnimationFrame(runTrackingFrame);
+    } else {
+      rafId = 0;
+      activeAnchor = null;
+    }
+  }
+
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (
+        document.body.classList.contains("modal-open") ||
+        document.body.classList.contains("tree-fullscreen-open")
+      ) {
+        return;
+      }
+      const btn = e.target.closest("button, summary");
+      if (!btn) return;
+      if (
+        btn.id === "tree-fullscreen-btn" ||
+        btn.closest(".modal-overlay") ||
+        btn.closest(".tree-card.is-fullscreen")
+      ) {
+        return;
+      }
+      if (btn.getClientRects().length === 0) return;
+
+      stopTracking();
+      activeAnchor = {
+        btn,
+        beforeTop: btn.getBoundingClientRect().top,
+        beforeScrollY: window.scrollY,
+        endTime: performance.now() + 360
+      };
+
+      Promise.resolve().then(() => {
+        if (activeAnchor && activeAnchor.btn === btn) {
+          syncAnchorPosition();
+        }
+      });
+      rafId = requestAnimationFrame(runTrackingFrame);
+    },
+    true
+  );
+
+  document.addEventListener(
+    "click",
+    () => {
+      if (activeAnchor) {
+        syncAnchorPosition();
+      }
+    },
+    false
+  );
+
+  ["wheel", "touchmove"].forEach((evtName) => {
+    window.addEventListener(evtName, stopTracking, { passive: true });
+  });
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (isAdjustingScroll) return;
+      if (!activeAnchor) {
+        shrinkSpacerIfPossible();
+      }
+    },
+    { passive: true }
+  );
+
+  window.addEventListener("resize", shrinkSpacerIfPossible, { passive: true });
+}
+
+initButtonScrollAnchor();
 
 // 3.3.5. 段階表示（サイトトランスレーション／精読テスト）モード＆楕円インジケーター移動アニメーション
 function clearStudyRevealedChunks() {
@@ -2347,8 +2518,30 @@ function updateParagraphNavUi(options = {}) {
 
   if (activeTabBtn) {
     paragraphTabPill.moveTo(activeTabBtn, { animate });
-    if (options && options.scrollTab !== false && typeof activeTabBtn.scrollIntoView === "function") {
-      activeTabBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    if (options && options.scrollTab !== false) {
+      const tabsScrollEl = paragraphSentenceTabs
+        ? paragraphSentenceTabs.closest(".paragraph-tabs-scroll")
+        : null;
+      if (tabsScrollEl) {
+        const containerRect = tabsScrollEl.getBoundingClientRect();
+        const btnRect = activeTabBtn.getBoundingClientRect();
+        const pad = 12;
+        if (btnRect.left < containerRect.left + pad) {
+          tabsScrollEl.scrollTo({
+            left: Math.max(
+              0,
+              tabsScrollEl.scrollLeft - (containerRect.left + pad - btnRect.left)
+            ),
+            behavior: "smooth"
+          });
+        } else if (btnRect.right > containerRect.right - pad) {
+          tabsScrollEl.scrollTo({
+            left:
+              tabsScrollEl.scrollLeft + (btnRect.right - (containerRect.right - pad)),
+            behavior: "smooth"
+          });
+        }
+      }
     }
   }
 }
