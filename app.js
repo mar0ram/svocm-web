@@ -6,6 +6,7 @@ import {
 import {
   annotateSpecialRolesAndRelatives,
   buildDisplayChunksHierarchy,
+  formatRoleDisplayName,
   getApposBorderClass,
   getChunkDisplayRoleText,
   getCoordBorderClass,
@@ -176,6 +177,8 @@ let isParagraphSpeechSettingsOpen = false;
 let isParagraphSpeechPanelOpen = false;
 let isParagraphSpeechPlaybackActive = false;
 let activeParagraphSpeechSentenceIndex = -1;
+let activeParagraphSpeechWordProgress = null;
+let paragraphSpeechSentenceWords = [];
 
 const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
   buttonSelector: ".paragraph-tab-btn",
@@ -389,7 +392,9 @@ if (clearBtn) {
     isParagraphSpeechPanelOpen = false;
     isParagraphSpeechPlaybackActive = false;
     setParagraphSpeechSettingsOpen(false);
+    activeParagraphSpeechWordProgress = null;
     clearParagraphSpeechHighlight();
+    clearParagraphSpeechWordProgress();
     setStudyMode(false, { silent: true });
     setTreeFullscreen(false);
     clearCrossHighlight();
@@ -2077,6 +2082,123 @@ speechPlayer = initSpeechPlayer({
   }
 });
 
+function buildParagraphSentenceWords(sentenceText, sentenceIndex) {
+  const text = String(sentenceText || "");
+  if (!text) return [];
+  const words = [];
+  const wordRegex = /[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*/g;
+  const baseId = sentenceIndex * 10000;
+  let match;
+  while ((match = wordRegex.exec(text)) !== null) {
+    words.push({
+      id: baseId + words.length,
+      text: match[0],
+      charStart: match.index,
+      charEnd: match.index + match[0].length
+    });
+  }
+  return words;
+}
+
+function buildParagraphFullWords(sentences, wordsBySentence) {
+  const allWords = [];
+  let offset = 0;
+  sentences.forEach((sentence, idx) => {
+    if (idx > 0) offset += 1;
+    const words = wordsBySentence[idx] || [];
+    words.forEach((w) => {
+      allWords.push({
+        id: w.id,
+        text: w.text,
+        charStart: w.charStart + offset,
+        charEnd: w.charEnd + offset
+      });
+    });
+    offset += String(sentence || "").length;
+  });
+  return allWords;
+}
+
+function wrapParagraphSentenceWithSpeechWords(sentSpanEl, sentenceText, words) {
+  if (!sentSpanEl || !sentenceText || !Array.isArray(words) || words.length === 0) return;
+
+  const textNodes = [];
+  const walker = document.createTreeWalker(
+    sentSpanEl,
+    NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (node) => {
+        if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+        const parentEl = node.parentElement;
+        if (parentEl && parentEl.closest(".paragraph-preview-num")) {
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    }
+  );
+
+  let cursor = 0;
+  let currNode = walker.nextNode();
+  while (currNode) {
+    const len = currNode.nodeValue.length;
+    textNodes.push({
+      node: currNode,
+      start: cursor,
+      end: cursor + len
+    });
+    cursor += len;
+    currNode = walker.nextNode();
+  }
+
+  if (textNodes.length === 0 || cursor !== sentenceText.length) {
+    return;
+  }
+
+  textNodes.forEach(({ node, start: nodeStart, end: nodeEnd }) => {
+    const overlapping = words.filter(
+      (w) => w.charEnd > nodeStart && w.charStart < nodeEnd
+    );
+    if (overlapping.length === 0) return;
+
+    const frag = document.createDocumentFragment();
+    let localPos = nodeStart;
+    const textVal = node.nodeValue;
+
+    overlapping.forEach((w) => {
+      const sliceStart = Math.max(nodeStart, w.charStart);
+      const sliceEnd = Math.min(nodeEnd, w.charEnd);
+      if (sliceStart > localPos) {
+        frag.appendChild(
+          document.createTextNode(
+            textVal.slice(localPos - nodeStart, sliceStart - nodeStart)
+          )
+        );
+      }
+
+      const wordSpan = document.createElement("span");
+      wordSpan.className = "speech-word";
+      wordSpan.dataset.paraWordId = String(w.id);
+      wordSpan.textContent = textVal.slice(
+        sliceStart - nodeStart,
+        sliceEnd - nodeStart
+      );
+      frag.appendChild(wordSpan);
+      localPos = sliceEnd;
+    });
+
+    if (localPos < nodeEnd) {
+      frag.appendChild(
+        document.createTextNode(textVal.slice(localPos - nodeStart))
+      );
+    }
+
+    if (node.parentNode) {
+      node.parentNode.replaceChild(frag, node);
+    }
+  });
+}
+
 function clearParagraphSpeechHighlight() {
   activeParagraphSpeechSentenceIndex = -1;
   document
@@ -2085,6 +2207,16 @@ function clearParagraphSpeechHighlight() {
     )
     .forEach((el) => {
       el.classList.remove("is-paragraph-speech-active");
+    });
+}
+
+function clearParagraphSpeechWordProgress() {
+  document
+    .querySelectorAll(
+      "#paragraph-preview-content .speech-word.is-speech-word-active, #paragraph-preview-content .speech-word.is-speech-word-spoken"
+    )
+    .forEach((el) => {
+      el.classList.remove("is-speech-word-active", "is-speech-word-spoken");
     });
 }
 
@@ -2109,6 +2241,33 @@ function applyParagraphSpeechHighlight(sentenceIndex) {
       tabBtn.classList.add("is-paragraph-speech-active");
     }
   }
+}
+
+function applyParagraphSpeechWordProgress(progress) {
+  clearParagraphSpeechWordProgress();
+  if (!progress || !paragraphPreviewContent) return;
+
+  const activeIds =
+    Array.isArray(progress.activeTokenIds) && progress.activeTokenIds.length > 0
+      ? progress.activeTokenIds.filter((id) => Number.isInteger(id))
+      : Number.isInteger(progress.activeTokenId)
+        ? [progress.activeTokenId]
+        : [];
+  const activeSet = new Set(activeIds);
+  const spokenSet = new Set(
+    Array.isArray(progress.spokenTokenIds) ? progress.spokenTokenIds : []
+  );
+
+  paragraphPreviewContent
+    .querySelectorAll(".speech-word[data-para-word-id]")
+    .forEach((el) => {
+      const wid = Number(el.dataset.paraWordId);
+      if (activeSet.has(wid)) {
+        el.classList.add("is-speech-word-active");
+      } else if (spokenSet.has(wid)) {
+        el.classList.add("is-speech-word-spoken");
+      }
+    });
 }
 
 function setParagraphSpeechSettingsOpen(open) {
@@ -2163,6 +2322,10 @@ paragraphSpeechPlayer = initSpeechPlayer({
       clearParagraphSpeechHighlight();
     }
   },
+  onWordProgress: (progress) => {
+    activeParagraphSpeechWordProgress = progress || null;
+    applyParagraphSpeechWordProgress(activeParagraphSpeechWordProgress);
+  },
   onPlayStateChange: (playing, state) => {
     isParagraphSpeechPlaybackActive = Boolean(
       playing || state === "paused" || state === "loading"
@@ -2172,7 +2335,9 @@ paragraphSpeechPlayer = initSpeechPlayer({
       speechPlayer.stop();
     }
     if (!playing && state !== "paused") {
+      activeParagraphSpeechWordProgress = null;
       clearParagraphSpeechHighlight();
+      clearParagraphSpeechWordProgress();
     }
   },
   onPanelOpenChange: (open) => {
@@ -2191,7 +2356,9 @@ paragraphSpeechPlayer = initSpeechPlayer({
       setParagraphSpeechSettingsOpen(false);
     } else {
       setParagraphSpeechSettingsOpen(false);
+      activeParagraphSpeechWordProgress = null;
       clearParagraphSpeechHighlight();
+      clearParagraphSpeechWordProgress();
     }
     syncToolDockActiveBadges();
   }
@@ -2322,11 +2489,17 @@ function renderParagraphPreviewSentenceInner(span, sIdx) {
   num.textContent = `${sIdx + 1}`;
   span.appendChild(num);
 
+  const sentenceText = paragraphSentences[sIdx] || "";
   const tokens = getCachedParagraphSentenceTokens(sIdx);
-  appendHighlightedSentenceNodes(span, paragraphSentences[sIdx] || "", {
+  appendHighlightedSentenceNodes(span, sentenceText, {
     enabled: isParagraphMarkersEnabled,
     tokens
   });
+
+  const words = paragraphSpeechSentenceWords[sIdx] || [];
+  if (words.length > 0) {
+    wrapParagraphSentenceWithSpeechWords(span, sentenceText, words);
+  }
 }
 
 function getDetectedParagraphMarkerCategories() {
@@ -2353,6 +2526,9 @@ function updateParagraphPreviewSentence(sIdx) {
   }
   syncParagraphMarkerToggleUi();
   if (corefMap) corefMap.syncHighlights();
+  if (activeParagraphSpeechWordProgress) {
+    applyParagraphSpeechWordProgress(activeParagraphSpeechWordProgress);
+  }
 }
 
 function refreshAllParagraphPreviewMarkers() {
@@ -2366,6 +2542,9 @@ function refreshAllParagraphPreviewMarkers() {
       }
     });
   if (corefMap) corefMap.syncHighlights();
+  if (activeParagraphSpeechWordProgress) {
+    applyParagraphSpeechWordProgress(activeParagraphSpeechWordProgress);
+  }
 }
 
 function syncParagraphMarkerToggleUi(options = {}) {
@@ -2473,7 +2652,10 @@ function resetParagraphNavState() {
   isParagraphSpeechPanelOpen = false;
   isParagraphSpeechPlaybackActive = false;
   setParagraphSpeechSettingsOpen(false);
+  activeParagraphSpeechWordProgress = null;
+  paragraphSpeechSentenceWords = [];
   clearParagraphSpeechHighlight();
+  clearParagraphSpeechWordProgress();
   paragraphSentences = [];
   paragraphBlocks = [];
   currentParagraphFullText = "";
@@ -3608,7 +3790,7 @@ function getTranslationRoleClass(role) {
   if (/^C(?:\s|\(|'|$)/.test(r)) return "role-C";
   if (r.startsWith("強調部分")) return "role-強調部分";
   if (r.startsWith("同格")) return "role-同格";
-  if (r === "Conj") return "role-Conj";
+  if (r === "Conj" || r === "接続詞") return "role-Conj";
   return "role-M";
 }
 
@@ -4079,7 +4261,7 @@ function buildTranslationChunkNode(
 
     const roleSpan = document.createElement("span");
     roleSpan.className = "translation-chunk-role";
-    roleSpan.textContent = item.role || "M";
+    roleSpan.textContent = formatRoleDisplayName(item.role || "M");
     head.appendChild(roleSpan);
 
     const subWrap = document.createElement("div");
@@ -4161,7 +4343,7 @@ function buildTranslationChunkNode(
 
   const roleSpan = document.createElement("span");
   roleSpan.className = "translation-chunk-role";
-  roleSpan.textContent = item.role || "M";
+  roleSpan.textContent = formatRoleDisplayName(item.role || "M");
 
   const enSpan = document.createElement("span");
   enSpan.className = "translation-chunk-en";
@@ -4291,11 +4473,8 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   };
 
   if (translationModeBadge) {
-    const badgeParts = [];
-    if (isAiView) badgeParts.push("AI補正");
-    if (interpretationLabel) badgeParts.push(interpretationLabel);
-    if (badgeParts.length > 0) {
-      translationModeBadge.textContent = badgeParts.join(" / ");
+    if (interpretationLabel) {
+      translationModeBadge.textContent = interpretationLabel;
       translationModeBadge.classList.remove("hidden");
     } else {
       translationModeBadge.textContent = "";
@@ -4592,8 +4771,8 @@ function resolveAnalysisViewData(data, preferredKey = null) {
 
 function formatChunkDiffSummary(chunk) {
   if (!chunk || typeof chunk !== "object") return "";
-  const role = String(chunk.role || "M").trim();
-  const clauseType = String(chunk.clause_type || "").trim();
+  const role = formatRoleDisplayName(String(chunk.role || "M").trim());
+  const clauseType = formatRoleDisplayName(String(chunk.clause_type || "").trim());
   const roleTag = clauseType ? `${role}(${clauseType})` : role;
   const text = String(chunk.text || "").trim();
   return `[${roleTag}] ${text}`;
@@ -4686,8 +4865,8 @@ function buildTreeAiNoteDiffs(baseView, aiView) {
     const aDep = String(at.dep || "");
     const bHead = String(bt.head_text || "");
     const aHead = String(at.head_text || "");
-    const bSvocm = String(bt.svocm || "");
-    const aSvocm = String(at.svocm || "");
+    const bSvocm = formatRoleDisplayName(String(bt.svocm || ""));
+    const aSvocm = formatRoleDisplayName(String(at.svocm || ""));
 
     if (bDep !== aDep || bHead !== aHead) {
       diffs.push({
@@ -5238,7 +5417,9 @@ analyzeBtn.addEventListener("click", async () => {
   isParagraphSpeechPanelOpen = false;
   isParagraphSpeechPlaybackActive = false;
   setParagraphSpeechSettingsOpen(false);
+  activeParagraphSpeechWordProgress = null;
   clearParagraphSpeechHighlight();
+  clearParagraphSpeechWordProgress();
   setChunkToolDockOpen(false);
   resetParagraphNavState();
   clearCrossHighlight();
@@ -5312,15 +5493,29 @@ analyzeBtn.addEventListener("click", async () => {
         treeAnalysisSource: "base",
         interpretationKey: "tough"
       });
+      paragraphSpeechSentenceWords = targetSentences.map((sentence, idx) =>
+        buildParagraphSentenceWords(sentence, idx)
+      );
       if (paragraphSpeechPlayer) {
-        const paraSegments = targetSentences.map((sentence, idx) => ({
-          index: idx,
-          text: sentence,
-          tokenIds: [],
-          topChunkIndices: [],
-          words: []
-        }));
-        paragraphSpeechPlayer.setContent(targetSentences.join(" "), paraSegments, []);
+        const paraSegments = targetSentences.map((sentence, idx) => {
+          const words = paragraphSpeechSentenceWords[idx] || [];
+          return {
+            index: idx,
+            text: sentence,
+            tokenIds: words.map((w) => w.id),
+            topChunkIndices: [],
+            words
+          };
+        });
+        const allParaWords = buildParagraphFullWords(
+          targetSentences,
+          paragraphSpeechSentenceWords
+        );
+        paragraphSpeechPlayer.setContent(
+          targetSentences.join(" "),
+          paraSegments,
+          allParaWords
+        );
       }
       renderParagraphNavTabsAndPreview();
       if (paragraphNavBar) paragraphNavBar.classList.remove("hidden");
