@@ -96,6 +96,14 @@ const paragraphSpeechVoiceSelect = document.getElementById("paragraph-speech-voi
 const paragraphSpeechLoopCb = document.getElementById("paragraph-speech-loop-cb");
 const chunkCorefSlot = document.getElementById("chunk-coref-slot");
 const paragraphCorefSlot = document.getElementById("paragraph-coref-slot");
+const chunkToolDock = document.getElementById("chunk-tool-dock");
+const chunkToolTray = document.getElementById("chunk-tool-tray");
+const chunkToolDockToggle = document.getElementById("chunk-tool-dock-toggle");
+const chunkToolDockBadge = document.getElementById("chunk-tool-dock-badge");
+const paragraphToolDock = document.getElementById("paragraph-tool-dock");
+const paragraphToolTray = document.getElementById("paragraph-tool-tray");
+const paragraphToolDockToggle = document.getElementById("paragraph-tool-dock-toggle");
+const paragraphToolDockBadge = document.getElementById("paragraph-tool-dock-badge");
 
 const studyModeBtn = document.getElementById("study-mode-btn");
 const studyModeBar = document.getElementById("study-mode-bar");
@@ -224,6 +232,9 @@ const treeAiSourceTabs = document.getElementById("en-tree-ai-source-tabs");
 const treeSourceBaseBtn = document.getElementById("en-tree-source-base-btn");
 const treeSourceAiBtn = document.getElementById("en-tree-source-ai-btn");
 const treeAiCorrectBtn = document.getElementById("en-tree-ai-correct-btn");
+const treeAiCorrectBtnLabel = treeAiCorrectBtn
+  ? treeAiCorrectBtn.querySelector(".chunk-grid-btn-label")
+  : null;
 const treeAiCorrectNoteToggleBtn = document.getElementById("en-tree-ai-correct-note-toggle-btn");
 const treeAiCorrectNoteCollapse = document.getElementById("en-tree-ai-correct-note-collapse");
 const treeAiCorrectError = document.getElementById("en-tree-ai-correct-error");
@@ -381,7 +392,9 @@ if (clearBtn) {
     setStudyMode(false, { silent: true });
     setTreeFullscreen(false);
     clearCrossHighlight();
+    setChunkToolDockOpen(false);
     resetParagraphNavState();
+    syncToolDockActiveBadges();
     currentRenderedText = "";
     currentRenderedPattern = "";
     currentRenderedGrammarCheck = [];
@@ -1107,6 +1120,78 @@ function initCollapsibleCardAnimations() {
 
 initCollapsibleCardAnimations();
 
+// 3.3.4b. ツール格納ドック（案B）の開閉とアクティブ件数バッジ同期
+function setToolDockOpen(dockEl, trayEl, toggleBtn, open, labels) {
+  if (!dockEl || !trayEl || !toggleBtn) return;
+  const nextOpen = Boolean(open);
+  dockEl.dataset.dockOpen = String(nextOpen);
+  trayEl.setAttribute("aria-hidden", String(!nextOpen));
+  if ("inert" in trayEl) {
+    trayEl.inert = !nextOpen;
+  }
+  toggleBtn.setAttribute("aria-expanded", String(nextOpen));
+  toggleBtn.setAttribute("aria-label", nextOpen ? labels.close : labels.open);
+}
+
+function setChunkToolDockOpen(open) {
+  setToolDockOpen(chunkToolDock, chunkToolTray, chunkToolDockToggle, open, {
+    open: "解析ツールを開く",
+    close: "解析ツールを閉じる"
+  });
+}
+
+function setParagraphToolDockOpen(open) {
+  setToolDockOpen(paragraphToolDock, paragraphToolTray, paragraphToolDockToggle, open, {
+    open: "パラグラフツールを開く",
+    close: "パラグラフツールを閉じる"
+  });
+}
+
+function syncToolDockActiveBadges() {
+  if (chunkToolDockBadge) {
+    let chunkActiveCount = 0;
+    if (isStudyModeActive) chunkActiveCount += 1;
+    if (isSpeechPanelOpen || isSpeechPlaybackActive) chunkActiveCount += 1;
+    if (corefMap && corefMap.isPanelOpen() && corefMap.getPanelHost() === "chunk") {
+      chunkActiveCount += 1;
+    }
+    chunkToolDockBadge.textContent = chunkActiveCount > 0 ? String(chunkActiveCount) : "";
+    chunkToolDockBadge.classList.toggle("hidden", chunkActiveCount === 0);
+  }
+
+  if (paragraphToolDockBadge) {
+    let paraActiveCount = 0;
+    if (isParagraphSpeechPanelOpen || isParagraphSpeechPlaybackActive) paraActiveCount += 1;
+    if (corefMap && corefMap.isPanelOpen() && corefMap.getPanelHost() === "paragraph") {
+      paraActiveCount += 1;
+    }
+    paragraphToolDockBadge.textContent = paraActiveCount > 0 ? String(paraActiveCount) : "";
+    paragraphToolDockBadge.classList.toggle("hidden", paraActiveCount === 0);
+  }
+}
+
+function initToolDocks() {
+  setChunkToolDockOpen(false);
+  setParagraphToolDockOpen(false);
+  syncToolDockActiveBadges();
+
+  if (chunkToolDockToggle && chunkToolDock) {
+    chunkToolDockToggle.addEventListener("click", () => {
+      const isOpen = chunkToolDock.dataset.dockOpen === "true";
+      setChunkToolDockOpen(!isOpen);
+    });
+  }
+
+  if (paragraphToolDockToggle && paragraphToolDock) {
+    paragraphToolDockToggle.addEventListener("click", () => {
+      const isOpen = paragraphToolDock.dataset.dockOpen === "true";
+      setParagraphToolDockOpen(!isOpen);
+    });
+  }
+}
+
+initToolDocks();
+
 // 3.3.5. 段階表示（サイトトランスレーション／精読テスト）モード＆楕円インジケーター移動アニメーション
 function clearStudyRevealedChunks() {
   const chunksContainer = document.getElementById("en-chunks");
@@ -1337,6 +1422,7 @@ function setStudyMode(active, options = {}) {
       });
     }
   }
+  syncToolDockActiveBadges();
 }
 
 function triggerStudyNavPressAnim(btn) {
@@ -1754,6 +1840,7 @@ speechPlayer = initSpeechPlayer({
       playing || state === "paused" || state === "loading"
     );
     syncAiCorrectButtonAvailability();
+    syncToolDockActiveBadges();
     if (!playing && state !== "paused") {
       activeSpeechChunk = null;
       activeSpeechWordProgress = null;
@@ -1799,6 +1886,7 @@ speechPlayer = initSpeechPlayer({
       setSpeechSettingsOpen(false);
     }
     syncAiCorrectButtonAvailability();
+    syncToolDockActiveBadges();
   }
 });
 
@@ -1892,6 +1980,7 @@ paragraphSpeechPlayer = initSpeechPlayer({
     isParagraphSpeechPlaybackActive = Boolean(
       playing || state === "paused" || state === "loading"
     );
+    syncToolDockActiveBadges();
     if (playing && speechPlayer && speechPlayer.isPlaying()) {
       speechPlayer.stop();
     }
@@ -1917,6 +2006,7 @@ paragraphSpeechPlayer = initSpeechPlayer({
       setParagraphSpeechSettingsOpen(false);
       clearParagraphSpeechHighlight();
     }
+    syncToolDockActiveBadges();
   }
 });
 
@@ -1988,6 +2078,7 @@ corefMap = initCorefMap({
         clearCrossHighlight();
       }
     }
+    syncToolDockActiveBadges();
   },
   onJumpToSentence: (targetIndex) => {
     if (
@@ -2209,6 +2300,8 @@ function resetParagraphNavState() {
   }
   if (paragraphPreviewContent) paragraphPreviewContent.innerHTML = "";
   syncParagraphMarkerToggleUi();
+  setParagraphToolDockOpen(false);
+  syncToolDockActiveBadges();
   if (paragraphNavBar) paragraphNavBar.classList.add("hidden");
 }
 
@@ -2949,7 +3042,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary, .tool-dock-toggle"
       )
     ) {
       return;
@@ -4223,6 +4316,14 @@ function setAiCorrectBtnLabel(text) {
   }
 }
 
+function setTreeAiCorrectBtnLabel(text) {
+  if (treeAiCorrectBtnLabel) {
+    treeAiCorrectBtnLabel.textContent = text;
+  } else if (treeAiCorrectBtn) {
+    treeAiCorrectBtn.textContent = text;
+  }
+}
+
 function setChunkAiNoteOpen(open) {
   isChunkAiNoteOpen = Boolean(open);
   if (aiCorrectNoteCollapse) {
@@ -4595,9 +4696,7 @@ function updateAiCorrectionUi(options = {}) {
   if (!aiCorrectAbortController) {
     const label = hasAi ? "AI再補正" : "AI補正";
     setAiCorrectBtnLabel(label);
-    if (treeAiCorrectBtn) {
-      treeAiCorrectBtn.textContent = label;
-    }
+    setTreeAiCorrectBtnLabel(label);
   }
   syncAiCorrectButtonAvailability();
 
@@ -4715,7 +4814,7 @@ function resetAiCorrectionState() {
   });
   setAiCorrectControlsDisabled(false);
   setAiCorrectBtnLabel("AI補正");
-  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "AI補正";
+  setTreeAiCorrectBtnLabel("AI補正");
 }
 
 function switchChunkAnalysisSource(targetSource) {
@@ -4786,7 +4885,7 @@ async function runAiCorrection() {
   setAiCorrectLoadingVisible(true);
   setAiCorrectControlsDisabled(true);
   setAiCorrectBtnLabel("補正中...");
-  if (treeAiCorrectBtn) treeAiCorrectBtn.textContent = "補正中...";
+  setTreeAiCorrectBtnLabel("補正中...");
 
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/english/ai-correct`, {
@@ -4917,6 +5016,7 @@ analyzeBtn.addEventListener("click", async () => {
   isParagraphSpeechPlaybackActive = false;
   setParagraphSpeechSettingsOpen(false);
   clearParagraphSpeechHighlight();
+  setChunkToolDockOpen(false);
   resetParagraphNavState();
   clearCrossHighlight();
   currentRenderedText = "";
@@ -5175,6 +5275,7 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
     });
   }
   syncCorefToggleAvailability();
+  syncToolDockActiveBadges();
 
   // 音声読み上げプレイヤーへ現在の英文・意味のかたまりチャンクを同期
   if (speechPlayer) {

@@ -1,9 +1,9 @@
-/* 判定文型ヘッダー（左：判定文型ブロック / 右：1行4列または2×2アイコンボタン） */
+/* 判定文型ヘッダー（左：判定文型ブロック / 右：格納式ツールボタン群） */
 .pattern-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
+    align-items: start;
+    gap: 10px 12px;
     margin-bottom: 18px;
 }
 
@@ -45,12 +45,188 @@
     word-break: break-word;
 }
 
+/* 共通格納ドック（案B：右上2×2グリッドアイコンから横スライド展開・開閉前後で高さ・位置固定） */
+.tool-dock {
+    display: inline-flex;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.tool-dock-tray {
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    pointer-events: none;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-tray {
+    pointer-events: auto;
+}
+
+.tool-dock-buttons {
+    transform: translateX(calc(100% + 10px));
+    opacity: 0;
+    visibility: hidden;
+    will-change: transform, opacity;
+    transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease,
+        visibility 0s linear 0.28s;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons {
+    transform: translateX(0);
+    opacity: 1;
+    visibility: visible;
+    transition:
+        transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease,
+        visibility 0s linear 0s;
+}
+
+.tool-dock-buttons .chunk-grid-btn {
+    opacity: 0;
+    transform: translateX(10px);
+    transition:
+        transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.18s ease,
+        background-color 0.15s ease,
+        border-color 0.15s ease,
+        color 0.15s ease,
+        box-shadow 0.15s ease;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons .chunk-grid-btn {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons .chunk-grid-btn:nth-child(1) {
+    transition-delay: 0.08s, 0.08s, 0s, 0s, 0s, 0s;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons .chunk-grid-btn:nth-child(2) {
+    transition-delay: 0.05s, 0.05s, 0s, 0s, 0s, 0s;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons .chunk-grid-btn:nth-child(3) {
+    transition-delay: 0.02s, 0.02s, 0s, 0s, 0s, 0s;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-buttons .chunk-grid-btn:nth-child(4) {
+    transition-delay: 0s, 0s, 0s, 0s, 0s, 0s;
+}
+
+.tool-dock-toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-top: 2px;
+    padding: 0;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-base);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+        background-color 0.16s ease,
+        border-color 0.16s ease,
+        color 0.16s ease,
+        box-shadow 0.16s ease,
+        transform 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .tool-dock-toggle:hover {
+        background: var(--bg-subtle);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+    }
+}
+
+.tool-dock-toggle:active {
+    transform: scale(0.95);
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-toggle {
+    background: #57534e;
+    border-color: #57534e;
+    color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .tool-dock[data-dock-open="true"] .tool-dock-toggle:hover {
+        background: #44403c;
+        border-color: #44403c;
+        color: #ffffff;
+    }
+}
+
+.tool-dock-icon {
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.tool-dock-icon-grid {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+}
+
+.tool-dock-icon-close {
+    opacity: 0;
+    transform: scale(0.6) rotate(-45deg);
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-icon-grid {
+    opacity: 0;
+    transform: scale(0.6) rotate(45deg);
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-icon-close {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+}
+
+.tool-dock-active-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #2b7a78;
+    color: #ffffff;
+    border: 1.5px solid var(--bg-surface);
+    font-size: 0.62rem;
+    font-weight: 800;
+    line-height: 1;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.tool-dock[data-dock-open="true"] .tool-dock-active-badge {
+    opacity: 0;
+    transform: scale(0.5);
+}
+
 .chunk-actions-grid {
     display: grid;
     grid-template-columns: repeat(4, auto);
-    grid-template-rows: 38px;
-    gap: 6px;
-    padding: 6px;
+    grid-template-rows: 30px;
+    gap: 4px;
+    padding: 3px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-light);
     border-radius: var(--radius-md);
@@ -61,21 +237,21 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 4px;
     width: 100%;
-    height: 38px;
-    padding: 0 11px;
+    height: 30px;
+    padding: 0 9px;
     margin: 0;
     font-family: inherit;
-    font-size: 0.82rem;
+    font-size: 0.74rem;
     font-weight: 700;
     line-height: 1;
     white-space: nowrap;
 }
 
 .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
-    width: 15px;
-    height: 15px;
+    width: 13px;
+    height: 13px;
     flex-shrink: 0;
 }
 
@@ -83,14 +259,24 @@
     white-space: nowrap;
 }
 
-@media (max-width: 780px) {
+@media (prefers-reduced-motion: reduce) {
+    .tool-dock-buttons,
+    .tool-dock-buttons .chunk-grid-btn,
+    .tool-dock-icon,
+    .tool-dock-active-badge {
+        transition: none;
+        transition-delay: 0s !important;
+    }
+}
+
+@media (max-width: 820px) {
     .chunk-actions-grid {
-        grid-template-columns: repeat(2, 138px);
-        grid-template-rows: repeat(2, 38px);
+        grid-template-columns: repeat(2, 108px);
+        grid-template-rows: repeat(2, 30px);
     }
 
     .chunk-actions-grid .secondary-btn.chunk-grid-btn {
-        padding: 0 10px;
+        padding: 0 8px;
     }
 }
 
@@ -100,6 +286,8 @@
     }
 
     .pattern-header-main {
+        grid-column: 1;
+        grid-row: 1;
         padding: 6px 10px;
         gap: 2px;
     }
@@ -112,44 +300,72 @@
         font-size: 0.88rem;
     }
 
+    .chunk-tool-dock {
+        display: contents;
+    }
+
+    .chunk-tool-dock > .tool-dock-toggle {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: end;
+        align-self: start;
+        margin-top: 0;
+    }
+
+    .chunk-tool-dock > .tool-dock-tray {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 100%;
+    }
+
     .chunk-actions-grid {
-        grid-template-columns: repeat(2, 118px);
-        grid-template-rows: repeat(2, 34px);
-        gap: 5px;
-        padding: 5px;
-    }
-
-    .chunk-actions-grid .secondary-btn.chunk-grid-btn {
-        height: 34px;
-        padding: 0 7px;
-        gap: 4px;
-        font-size: 0.74rem;
-    }
-
-    .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
-        width: 13px;
-        height: 13px;
-    }
-}
-
-@media (max-width: 420px) {
-    .chunk-actions-grid {
-        grid-template-columns: repeat(2, 106px);
-        grid-template-rows: repeat(2, 33px);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, 29px);
         gap: 4px;
         padding: 4px;
+        width: 100%;
     }
 
     .chunk-actions-grid .secondary-btn.chunk-grid-btn {
-        height: 33px;
+        height: 29px;
         padding: 0 6px;
-        gap: 3px;
-        font-size: 0.68rem;
+        gap: 4px;
+        font-size: 0.7rem;
     }
 
     .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
         width: 12px;
         height: 12px;
+    }
+}
+
+@media (max-width: 420px) {
+    .tool-dock-toggle {
+        width: 32px;
+        height: 32px;
+    }
+
+    .tool-dock-icon {
+        width: 14px;
+        height: 14px;
+    }
+
+    .chunk-actions-grid {
+        grid-template-rows: repeat(2, 28px);
+        gap: 4px;
+        padding: 3px;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn {
+        height: 28px;
+        padding: 0 5px;
+        gap: 3px;
+        font-size: 0.67rem;
+    }
+
+    .chunk-actions-grid .secondary-btn.chunk-grid-btn .btn-icon {
+        width: 11.5px;
+        height: 11.5px;
     }
 }
 

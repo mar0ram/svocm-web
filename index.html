@@ -80,50 +80,69 @@
             <span class="paragraph-nav-title">パラグラフ精読</span>
             <span id="paragraph-position-badge" class="paragraph-position-badge">1 / 1 文目</span>
           </div>
-          <div class="paragraph-tool-actions" role="group" aria-label="パラグラフ全体ツール">
-            <button id="paragraph-speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="paragraph-speech-bar" title="パラグラフ全文の音声読み上げパネルを開閉">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-              </svg>
-              <span class="chunk-grid-btn-label">音声読み上げ</span>
-            </button>
-            <button id="paragraph-coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="パラグラフ全体の指示語・代名詞の照応を表示">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-              </svg>
-              <span class="chunk-grid-btn-label">指示語照応</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="paragraph-nav-actions">
-          <button id="paragraph-preview-toggle-btn" class="secondary-btn paragraph-nav-btn" type="button" aria-expanded="false" aria-controls="paragraph-preview-box">
-            <span>全文プレビュー</span>
-            <svg class="paragraph-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-          <button id="paragraph-prev-btn" class="secondary-btn paragraph-nav-btn paragraph-nav-icon-btn" type="button" aria-label="前の文" title="前の文" disabled>
-            <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="19" y1="12" x2="5" y2="12"></line>
-              <polyline points="12 19 5 12 12 5"></polyline>
-            </svg>
-          </button>
-          <button id="paragraph-next-btn" class="secondary-btn paragraph-nav-btn paragraph-nav-icon-btn" type="button" aria-label="次の文" title="次の文">
-            <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </button>
           <button id="paragraph-example-save-btn" class="secondary-btn example-save-btn paragraph-example-save-btn" type="button" aria-pressed="false" title="パラグラフ全文をマイ例文帳に保存">
             <svg class="btn-icon example-save-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
             </svg>
             <span class="example-save-btn-label">全文を例文帳に保存</span>
           </button>
+        </div>
+
+        <div class="paragraph-nav-actions">
+          <div class="paragraph-nav-controls">
+            <button id="paragraph-preview-toggle-btn" class="secondary-btn paragraph-nav-btn" type="button" aria-expanded="false" aria-controls="paragraph-preview-box">
+              <span>全文プレビュー</span>
+              <svg class="paragraph-nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <button id="paragraph-prev-btn" class="secondary-btn paragraph-nav-btn paragraph-nav-icon-btn" type="button" aria-label="前の文" title="前の文" disabled>
+              <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="19" y1="12" x2="5" y2="12"></line>
+                <polyline points="12 19 5 12 12 5"></polyline>
+              </svg>
+            </button>
+            <button id="paragraph-next-btn" class="secondary-btn paragraph-nav-btn paragraph-nav-icon-btn" type="button" aria-label="次の文" title="次の文">
+              <svg class="paragraph-nav-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </button>
+          </div>
+          <div id="paragraph-tool-dock" class="tool-dock paragraph-tool-dock" data-dock-open="false">
+            <div id="paragraph-tool-tray" class="tool-dock-tray" aria-hidden="true">
+              <div class="paragraph-tool-actions tool-dock-buttons" role="group" aria-label="パラグラフ全体ツール">
+                <button id="paragraph-speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="paragraph-speech-bar" title="パラグラフ全文の音声読み上げパネルを開閉">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">音声読み上げ</span>
+                </button>
+                <button id="paragraph-coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn paragraph-tool-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="パラグラフ全体の指示語・代名詞の照応を表示">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">指示語照応</span>
+                </button>
+              </div>
+            </div>
+            <button id="paragraph-tool-dock-toggle" class="tool-dock-toggle" type="button" aria-expanded="false" aria-controls="paragraph-tool-tray" aria-label="パラグラフツールを開く" title="パラグラフツールを開閉">
+              <svg class="tool-dock-icon tool-dock-icon-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+              </svg>
+              <svg class="tool-dock-icon tool-dock-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+              <span id="paragraph-tool-dock-badge" class="tool-dock-active-badge hidden" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
 
         <div class="paragraph-tabs-scroll">
@@ -233,35 +252,52 @@
             <span class="label">判定文型</span>
             <span id="en-pattern" class="pattern-badge"></span>
           </div>
-          <div class="chunk-actions-grid" role="group" aria-label="構文解析ツール">
-            <button id="en-ai-correct-btn" class="secondary-btn chunk-grid-btn ai-correct-trigger-btn" type="button" title="AIで構文解析を検証・補正">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
-                <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+          <div id="chunk-tool-dock" class="tool-dock chunk-tool-dock" data-dock-open="false">
+            <div id="chunk-tool-tray" class="tool-dock-tray" aria-hidden="true">
+              <div class="chunk-actions-grid tool-dock-buttons" role="group" aria-label="構文解析ツール">
+                <button id="en-ai-correct-btn" class="secondary-btn chunk-grid-btn ai-correct-trigger-btn" type="button" title="AIで構文解析を検証・補正">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+                    <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">AI補正</span>
+                </button>
+                <button id="study-mode-btn" class="secondary-btn chunk-grid-btn study-mode-trigger-btn" type="button" aria-pressed="false" title="段階表示（サイトトランスレーション／精読テスト）モードを切り替え">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 11l3 3L22 4"></path>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">精読テスト</span>
+                </button>
+                <button id="speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn" type="button" aria-pressed="false" title="チャンク区切りポーズ付き音声読み上げパネルを開閉">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">音声読み上げ</span>
+                </button>
+                <button id="coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="指示語・代名詞の照応（何を指すか）を表示">
+                  <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                  <span class="chunk-grid-btn-label">指示語照応</span>
+                </button>
+              </div>
+            </div>
+            <button id="chunk-tool-dock-toggle" class="tool-dock-toggle" type="button" aria-expanded="false" aria-controls="chunk-tool-tray" aria-label="解析ツールを開く" title="解析ツールを開閉">
+              <svg class="tool-dock-icon tool-dock-icon-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
               </svg>
-              <span class="chunk-grid-btn-label">AI補正</span>
-            </button>
-            <button id="study-mode-btn" class="secondary-btn chunk-grid-btn study-mode-trigger-btn" type="button" aria-pressed="false" title="段階表示（サイトトランスレーション／精読テスト）モードを切り替え">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 11l3 3L22 4"></path>
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              <svg class="tool-dock-icon tool-dock-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
-              <span class="chunk-grid-btn-label">精読テスト</span>
-            </button>
-            <button id="speech-toggle-btn" class="secondary-btn chunk-grid-btn speech-toggle-trigger-btn" type="button" aria-pressed="false" title="チャンク区切りポーズ付き音声読み上げパネルを開閉">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-              </svg>
-              <span class="chunk-grid-btn-label">音声読み上げ</span>
-            </button>
-            <button id="coref-toggle-btn" class="secondary-btn chunk-grid-btn coref-toggle-trigger-btn" type="button" aria-pressed="false" aria-controls="coref-map-panel" title="指示語・代名詞の照応（何を指すか）を表示">
-              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-              </svg>
-              <span class="chunk-grid-btn-label">指示語照応</span>
+              <span id="chunk-tool-dock-badge" class="tool-dock-active-badge hidden" aria-hidden="true"></span>
             </button>
           </div>
         </div>
@@ -520,14 +556,24 @@
 
       <div id="en-tree-card" class="card tree-card">
         <div class="card-header-row tree-header-row">
-          <div class="tree-title-group">
+          <div class="tree-header-top">
             <h3>統語ツリー</h3>
+            <div class="tree-ai-trigger-wrap">
+              <button id="en-tree-ai-correct-btn" class="secondary-btn chunk-grid-btn ai-correct-trigger-btn tree-ai-correct-btn" type="button" title="AIで構文解析・統語ツリーを検証・補正">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+                  <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+                </svg>
+                <span class="chunk-grid-btn-label">AI補正</span>
+              </button>
+            </div>
+          </div>
+          <div class="tree-header-toolbar">
             <div class="ai-correct-actions tree-ai-actions">
               <div id="en-tree-ai-source-tabs" class="ai-source-tabs hidden" role="group" aria-label="統語ツリーの解析結果の切り替え">
                 <button id="en-tree-source-base-btn" class="ai-source-btn active" type="button" data-source="base">通常解析</button>
                 <button id="en-tree-source-ai-btn" class="ai-source-btn" type="button" data-source="ai">AI補正</button>
               </div>
-              <button id="en-tree-ai-correct-btn" class="secondary-btn ai-correct-trigger-btn" type="button">AI補正</button>
               <button id="en-tree-ai-correct-note-toggle-btn" class="ai-note-toggle-btn hidden" type="button" aria-expanded="false" aria-controls="en-tree-ai-correct-note-collapse">
                 <span class="ai-note-toggle-label">解説</span>
                 <svg class="ai-note-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -535,17 +581,17 @@
                 </svg>
               </button>
             </div>
-          </div>
-          <div class="zoom-controls">
-            <button id="zoom-out-btn" class="zoom-btn" type="button" title="縮小">−</button>
-            <span id="zoom-level-text" class="zoom-level">100%</span>
-            <button id="zoom-in-btn" class="zoom-btn" type="button" title="拡大">＋</button>
-            <button id="zoom-fit-btn" class="zoom-btn zoom-fit" type="button" title="枠に合わせて全体を表示">全体表示</button>
-            <button id="zoom-reset-btn" class="zoom-btn zoom-reset" type="button" title="100%に戻す">リセット</button>
-            <button id="tree-fullscreen-btn" class="zoom-btn zoom-fullscreen" type="button" title="全画面表示" aria-pressed="false">全画面</button>
-            <span class="zoom-controls-sep" aria-hidden="true"></span>
-            <button id="tree-export-png-btn" class="zoom-btn zoom-export" type="button" title="統語ツリーをPNG画像として保存">PNG</button>
-            <button id="tree-export-svg-btn" class="zoom-btn zoom-export" type="button" title="統語ツリーをSVG画像として保存">SVG</button>
+            <div class="zoom-controls">
+              <button id="zoom-out-btn" class="zoom-btn" type="button" title="縮小">−</button>
+              <span id="zoom-level-text" class="zoom-level">100%</span>
+              <button id="zoom-in-btn" class="zoom-btn" type="button" title="拡大">＋</button>
+              <button id="zoom-fit-btn" class="zoom-btn zoom-fit" type="button" title="枠に合わせて全体を表示">全体表示</button>
+              <button id="zoom-reset-btn" class="zoom-btn zoom-reset" type="button" title="100%に戻す">リセット</button>
+              <button id="tree-fullscreen-btn" class="zoom-btn zoom-fullscreen" type="button" title="全画面表示" aria-pressed="false">全画面</button>
+              <span class="zoom-controls-sep" aria-hidden="true"></span>
+              <button id="tree-export-png-btn" class="zoom-btn zoom-export" type="button" title="統語ツリーをPNG画像として保存">PNG</button>
+              <button id="tree-export-svg-btn" class="zoom-btn zoom-export" type="button" title="統語ツリーをSVG画像として保存">SVG</button>
+            </div>
           </div>
         </div>
 
