@@ -94,7 +94,6 @@ const paragraphSpeechSeekSegments = document.getElementById("paragraph-speech-se
 const paragraphSpeechSeekNotches = document.getElementById("paragraph-speech-seek-notches");
 const paragraphSpeechSeekThumb = document.getElementById("paragraph-speech-seek-thumb");
 const paragraphSpeechSeekTooltip = document.getElementById("paragraph-speech-seek-tooltip");
-const paragraphSpeechStatusText = document.getElementById("paragraph-speech-status-text");
 const paragraphSpeechSettingsToggleBtn = document.getElementById("paragraph-speech-settings-toggle-btn");
 const paragraphSpeechSettingsCollapse = document.getElementById("paragraph-speech-settings-collapse");
 const paragraphSpeechRateSelect = document.getElementById("paragraph-speech-rate-select");
@@ -2605,7 +2604,6 @@ paragraphSpeechPlayer = initSpeechPlayer({
   rateSelect: paragraphSpeechRateSelect,
   voiceSelect: paragraphSpeechVoiceSelect,
   loopCheckbox: paragraphSpeechLoopCb,
-  statusEl: paragraphSpeechStatusText,
   apiBaseUrl: API_BASE_URL,
   segmentUnit: "sentence",
   fixedPauseMs: 350,
