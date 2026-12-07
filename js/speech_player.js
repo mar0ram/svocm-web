@@ -828,6 +828,12 @@ export function initSpeechPlayer(options = {}) {
         }
     }
 
+    function notifyProgress(info) {
+        if (typeof onProgress === "function") {
+            onProgress(info || null);
+        }
+    }
+
     function notifyPlayState(playing, state = playbackState) {
         if (typeof onPlayStateChange === "function") {
             onPlayStateChange(Boolean(playing), state);
@@ -963,6 +969,8 @@ export function initSpeechPlayer(options = {}) {
 
         startTokenId = resolved;
         startTokenSource = source;
+        startSegmentIndex = 0;
+        startSegmentRatio = 0;
         if (setOptions.exitPickMode) {
             setPickMode(false);
         }
@@ -1180,6 +1188,18 @@ export function initSpeechPlayer(options = {}) {
                     setFuseProgress(((pos + 0.5) / allWords.length) * 100);
                 }
             }
+
+            const segIdx =
+                mode === "chunk" && chunkObj && Number.isInteger(chunkObj.index)
+                    ? chunkObj.index
+                    : 0;
+            const segCnt = mode === "chunk" && chunks.length > 0 ? chunks.length : 1;
+            notifyProgress({
+                segmentIndex: segIdx,
+                segmentCount: segCnt,
+                segmentProgress: words.length > 0 ? (idx + 0.5) / words.length : 0,
+                state: "playing"
+            });
         }
 
         function scheduleFallbackStep(nextIdx) {
@@ -1439,6 +1459,8 @@ export function initSpeechPlayer(options = {}) {
         clearFallbackWordTimer();
         resetFuseProgress();
         completedTokenIds.clear();
+        startSegmentIndex = 0;
+        startSegmentRatio = 0;
         pausedContext = null;
         activeBackendRun = null;
         currentUtterance = null;
@@ -1449,6 +1471,12 @@ export function initSpeechPlayer(options = {}) {
         isPlaying = false;
         notifyActiveChunk(null);
         notifyWordProgress(null);
+        notifyProgress({
+            segmentIndex: 0,
+            segmentCount: chunks.length,
+            segmentProgress: 0,
+            state: "idle"
+        });
         updateControlsUi();
         updateStatus(statusMessage);
         if (wasActive) {
@@ -1465,6 +1493,8 @@ export function initSpeechPlayer(options = {}) {
         clearFallbackWordTimer();
         resetFuseProgress();
         completedTokenIds.clear();
+        startSegmentIndex = 0;
+        startSegmentRatio = 0;
         pausedContext = null;
         activeBackendRun = null;
         currentUtterance = null;
@@ -1482,6 +1512,12 @@ export function initSpeechPlayer(options = {}) {
         isPlaying = false;
         notifyActiveChunk(null);
         notifyWordProgress(null);
+        notifyProgress({
+            segmentIndex: 0,
+            segmentCount: chunks.length,
+            segmentProgress: 0,
+            state: "idle"
+        });
         updateControlsUi();
         if (!optionsStop.silent) {
             if (!isSupported) {
@@ -1594,7 +1630,8 @@ export function initSpeechPlayer(options = {}) {
                 ctx.mode,
                 activeSession,
                 null,
-                ctx.waitingPause ? 0 : Math.max(0, Number(ctx.offsetSec) || 0)
+                ctx.waitingPause ? 0 : Math.max(0, Number(ctx.offsetSec) || 0),
+                ctx.waitingPause ? 0 : Math.max(0, Number(ctx.seekRatio) || 0)
             );
             return;
         }
@@ -1800,6 +1837,21 @@ export function initSpeechPlayer(options = {}) {
                 setFuseProgress(
                     computeBackendFusePercent(audioSegments, segmentIndex, currentSec, mode, 0)
                 );
+                const curSeg = audioSegments[segmentIndex];
+                const segDurSec =
+                    curSeg && curSeg.audioBuffer && curSeg.audioBuffer.duration > 0
+                        ? curSeg.audioBuffer.duration
+                        : estimateSegmentBaseDurationMs(curSeg) / 1000;
+                const segRatio =
+                    segDurSec > 0
+                        ? Math.max(0, Math.min(1, currentSec / segDurSec))
+                        : 0;
+                notifyProgress({
+                    segmentIndex: mode === "chunk" ? segmentIndex : 0,
+                    segmentCount: mode === "chunk" ? audioSegments.length : 1,
+                    segmentProgress: segRatio,
+                    state: "playing"
+                });
             }
 
             if (hasTimeline) {
@@ -1832,7 +1884,8 @@ export function initSpeechPlayer(options = {}) {
         mode,
         activeSession,
         seekTokenId = null,
-        startOffsetSec = 0
+        startOffsetSec = 0,
+        startRatio = 0
     ) {
         if (activeSession !== sessionId) return;
 
@@ -1924,6 +1977,12 @@ export function initSpeechPlayer(options = {}) {
         }
 
         let offsetSec = Math.max(0, Number(startOffsetSec) || 0);
+        if (offsetSec === 0 && Number.isFinite(startRatio) && startRatio > 0) {
+            offsetSec = Math.min(
+                Math.max(0, startRatio) * audioBuffer.duration,
+                Math.max(0, audioBuffer.duration - 0.05)
+            );
+        }
         let initialEntry = null;
 
         if (offsetSec > 0 && timeline.length > 0) {
@@ -1991,6 +2050,15 @@ export function initSpeechPlayer(options = {}) {
             computeBackendFusePercent(audioSegments, index, offsetSec, mode, 0),
             true
         );
+        notifyProgress({
+            segmentIndex: isChunkMode ? index : 0,
+            segmentCount: isChunkMode ? total : 1,
+            segmentProgress:
+                audioBuffer.duration > 0
+                    ? Math.max(0, Math.min(1, offsetSec / audioBuffer.duration))
+                    : 0,
+            state: "playing"
+        });
         updateControlsUi();
 
         source.onended = () => {
@@ -2040,6 +2108,12 @@ export function initSpeechPlayer(options = {}) {
 
             if (isChunkMode && effPauseMs > 0) {
                 emitWordProgress(null, [], chunkObj, mode);
+                notifyProgress({
+                    segmentIndex: index,
+                    segmentCount: total,
+                    segmentProgress: 1,
+                    state: "playing"
+                });
                 updateStatus(formatPauseBetweenStatus(nextIndex, total));
                 activeBackendRun = {
                     mode,
@@ -2257,9 +2331,23 @@ export function initSpeechPlayer(options = {}) {
         isPlaying = true;
         updateControlsUi();
         if (settings.mode === "chunk" && chunks.length > 0) {
-            const target = resolveStartTargetForChunkMode(overrideStartTokenId);
-            markPriorChunksCompleted(target.chunkIndex);
-            speakChunkAt(target.chunkIndex, activeSession, target.wordIndex);
+            if (
+                !Number.isInteger(overrideStartTokenId) &&
+                (startSegmentIndex > 0 || startSegmentRatio > 0)
+            ) {
+                const segIdx = Math.max(0, Math.min(chunks.length - 1, startSegmentIndex));
+                const segWords = Array.isArray(chunks[segIdx].words) ? chunks[segIdx].words : [];
+                const wordIdx =
+                    segWords.length > 0
+                        ? Math.min(segWords.length - 1, Math.floor(startSegmentRatio * segWords.length))
+                        : 0;
+                markPriorChunksCompleted(segIdx);
+                speakChunkAt(segIdx, activeSession, wordIdx);
+            } else {
+                const target = resolveStartTargetForChunkMode(overrideStartTokenId);
+                markPriorChunksCompleted(target.chunkIndex);
+                speakChunkAt(target.chunkIndex, activeSession, target.wordIndex);
+            }
         } else {
             const target = resolveStartTargetForFullMode(overrideStartTokenId);
             speakFullText(activeSession, target.wordIndex);
@@ -2274,6 +2362,19 @@ export function initSpeechPlayer(options = {}) {
         if (!hasPlayableContent()) {
             updateStatus("読み上げ対象の英文がありません");
             return;
+        }
+
+        if (Number.isInteger(startOptions.fromSegmentIndex) && chunks.length > 0) {
+            startSegmentIndex = Math.max(
+                0,
+                Math.min(chunks.length - 1, startOptions.fromSegmentIndex)
+            );
+            startSegmentRatio = Math.max(
+                0,
+                Math.min(1, Number(startOptions.fromSegmentRatio) || 0)
+            );
+            startTokenId = null;
+            startTokenSource = null;
         }
 
         const effectiveStartTokenId = Number.isInteger(startOptions.fromTokenId)
@@ -2303,9 +2404,20 @@ export function initSpeechPlayer(options = {}) {
 
         const effectiveMode =
             settings.mode === "chunk" && chunks.length > 0 ? "chunk" : "full";
+        const useSegmentStart =
+            effectiveMode === "chunk" &&
+            effectiveStartTokenId === null &&
+            (startSegmentIndex > 0 || startSegmentRatio > 0);
         const startChunkTarget =
             effectiveMode === "chunk"
-                ? resolveStartTargetForChunkMode(effectiveStartTokenId)
+                ? (useSegmentStart
+                    ? {
+                        chunkIndex: Math.max(0, Math.min(chunks.length - 1, startSegmentIndex)),
+                        wordIndex: 0,
+                        seekTokenId: null,
+                        startRatio: startSegmentRatio
+                    }
+                    : resolveStartTargetForChunkMode(effectiveStartTokenId))
                 : null;
         const startFullTarget =
             effectiveMode === "full"
@@ -2326,6 +2438,10 @@ export function initSpeechPlayer(options = {}) {
 
             if (cached) {
                 const startIndex = startChunkTarget ? startChunkTarget.chunkIndex : 0;
+                const startRatio =
+                    startChunkTarget && Number.isFinite(startChunkTarget.startRatio)
+                        ? startChunkTarget.startRatio
+                        : 0;
                 const seekId = startChunkTarget
                     ? startChunkTarget.seekTokenId
                     : startFullTarget
@@ -2338,7 +2454,15 @@ export function initSpeechPlayer(options = {}) {
                 isPlaying = true;
                 updateControlsUi();
                 notifyPlayState(true, "playing");
-                playBackendSegmentAt(startIndex, cached, effectiveMode, activeSession, seekId, 0);
+                playBackendSegmentAt(
+                    startIndex,
+                    cached,
+                    effectiveMode,
+                    activeSession,
+                    seekId,
+                    0,
+                    startRatio
+                );
                 return;
             }
 
@@ -2351,13 +2475,24 @@ export function initSpeechPlayer(options = {}) {
             fetchBackendTtsSegments(segmentTexts, voiceId, effectiveMode, activeSession)
                 .then((audioSegments) => {
                     if (activeSession !== sessionId || !audioSegments) return;
-                    const startIndex = startChunkTarget ? startChunkTarget.chunkIndex : 0;
-                    const seekId = startChunkTarget
-                        ? startChunkTarget.seekTokenId
-                        : startFullTarget
-                            ? startFullTarget.seekTokenId
-                            : null;
-                    if (startChunkTarget && startIndex > 0) {
+                    const useLatestSegment =
+                        effectiveMode === "chunk" && effectiveStartTokenId === null;
+                    const startIndex = useLatestSegment
+                        ? Math.max(0, Math.min(chunks.length - 1, startSegmentIndex))
+                        : (startChunkTarget ? startChunkTarget.chunkIndex : 0);
+                    const startRatio = useLatestSegment
+                        ? startSegmentRatio
+                        : (startChunkTarget && Number.isFinite(startChunkTarget.startRatio)
+                            ? startChunkTarget.startRatio
+                            : 0);
+                    const seekId = useLatestSegment
+                        ? null
+                        : (startChunkTarget
+                            ? startChunkTarget.seekTokenId
+                            : startFullTarget
+                                ? startFullTarget.seekTokenId
+                                : null);
+                    if (effectiveMode === "chunk" && startIndex > 0) {
                         markPriorChunksCompleted(startIndex);
                     }
                     playBackendSegmentAt(
@@ -2366,7 +2501,8 @@ export function initSpeechPlayer(options = {}) {
                         effectiveMode,
                         activeSession,
                         seekId,
-                        0
+                        0,
+                        startRatio
                     );
                 })
                 .catch((err) => {
@@ -2401,6 +2537,8 @@ export function initSpeechPlayer(options = {}) {
         setPickMode(false);
         startTokenId = null;
         startTokenSource = null;
+        startSegmentIndex = 0;
+        startSegmentRatio = 0;
         settings.mode = DEFAULT_SETTINGS.mode;
         if (resolvedFixedPauseMs === null) {
             settings.pauseMs = DEFAULT_SETTINGS.pauseMs;
@@ -2484,6 +2622,8 @@ export function initSpeechPlayer(options = {}) {
         setPickMode(false, { silent: true });
         startTokenId = null;
         startTokenSource = null;
+        startSegmentIndex = 0;
+        startSegmentRatio = 0;
         stop({ silent: true });
         releaseDecodedAudioBuffers();
         fullWords = Array.isArray(nextFullWords) ? nextFullWords : [];
@@ -2514,8 +2654,173 @@ export function initSpeechPlayer(options = {}) {
 
         notifyPickModeChange();
         notifyStartTokenChange();
+        notifyProgress({
+            segmentIndex: 0,
+            segmentCount: chunks.length,
+            segmentProgress: 0,
+            state: "idle"
+        });
         updateControlsUi();
         updateStatus(formatIdleStatus());
+    }
+
+    function seekToSegment(segmentIndex, ratio = 0, seekOptions = {}) {
+        if (!isSupported || chunks.length === 0) return false;
+        const clampedIdx = Math.max(
+            0,
+            Math.min(chunks.length - 1, Math.floor(Number(segmentIndex) || 0))
+        );
+        const clampedRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
+        const targetChunk = chunks[clampedIdx];
+        if (!targetChunk) return false;
+
+        startTokenId = null;
+        startTokenSource = null;
+        startSegmentIndex = clampedIdx;
+        startSegmentRatio = clampedRatio;
+
+        if (playbackState === "playing") {
+            if (isUsingBackendAudio && activeBackendRun && activeBackendRun.mode === "chunk") {
+                const audioSegments = activeBackendRun.audioSegments;
+                sessionId += 1;
+                const activeSession = sessionId;
+                stopWebAudioSource();
+                clearPauseTimer();
+                clearPauseProgressRaf();
+                markPriorChunksCompleted(clampedIdx);
+                playBackendSegmentAt(
+                    clampedIdx,
+                    audioSegments,
+                    "chunk",
+                    activeSession,
+                    null,
+                    0,
+                    clampedRatio
+                );
+                return true;
+            }
+
+            sessionId += 1;
+            const activeSession = sessionId;
+            clearPauseTimer();
+            clearPauseProgressRaf();
+            clearFallbackWordTimer();
+            if (synth && (synth.speaking || synth.pending)) {
+                try {
+                    synth.cancel();
+                } catch (_) { }
+            }
+            markPriorChunksCompleted(clampedIdx);
+            const words = Array.isArray(targetChunk.words) ? targetChunk.words : [];
+            const wordIdx =
+                words.length > 0
+                    ? Math.min(words.length - 1, Math.floor(clampedRatio * words.length))
+                    : 0;
+            speakChunkAt(clampedIdx, activeSession, wordIdx);
+            return true;
+        }
+
+        if (playbackState === "loading") {
+            activeChunkIndex = clampedIdx;
+            notifyActiveChunk(targetChunk);
+            notifyProgress({
+                segmentIndex: clampedIdx,
+                segmentCount: chunks.length,
+                segmentProgress: clampedRatio,
+                state: "loading"
+            });
+            return true;
+        }
+
+        if (playbackState === "paused" && pausedContext) {
+            markPriorChunksCompleted(clampedIdx);
+            activeChunkIndex = clampedIdx;
+            const words = Array.isArray(targetChunk.words) ? targetChunk.words : [];
+            const wordIdx =
+                words.length > 0
+                    ? Math.min(words.length - 1, Math.floor(clampedRatio * words.length))
+                    : 0;
+            const targetWord = words[wordIdx] || null;
+            if (pausedContext.engine === "backend") {
+                const seg =
+                    Array.isArray(pausedContext.audioSegments)
+                        ? pausedContext.audioSegments[clampedIdx]
+                        : null;
+                const offsetSec =
+                    seg && seg.audioBuffer && seg.audioBuffer.duration > 0
+                        ? Math.min(
+                            clampedRatio * seg.audioBuffer.duration,
+                            Math.max(0, seg.audioBuffer.duration - 0.05)
+                        )
+                        : 0;
+                pausedContext = {
+                    ...pausedContext,
+                    segmentIndex: clampedIdx,
+                    offsetSec,
+                    seekRatio: offsetSec > 0 ? 0 : clampedRatio,
+                    waitingPause: false
+                };
+                if (Array.isArray(pausedContext.audioSegments)) {
+                    const segDurSec =
+                        seg && seg.audioBuffer && seg.audioBuffer.duration > 0
+                            ? seg.audioBuffer.duration
+                            : estimateSegmentBaseDurationMs(seg) / 1000;
+                    const curSec = offsetSec > 0 ? offsetSec : clampedRatio * segDurSec;
+                    setFuseProgress(
+                        computeBackendFusePercent(
+                            pausedContext.audioSegments,
+                            clampedIdx,
+                            curSec,
+                            pausedContext.mode,
+                            0
+                        ),
+                        true
+                    );
+                }
+            } else {
+                pausedContext = {
+                    ...pausedContext,
+                    chunkIndex: clampedIdx,
+                    tokenId: targetWord ? targetWord.id : null
+                };
+            }
+            notifyActiveChunk(targetChunk);
+            if (targetWord) {
+                emitWordProgress(
+                    targetWord.id,
+                    words.slice(0, wordIdx).map((w) => w.id),
+                    targetChunk,
+                    "chunk"
+                );
+            } else {
+                notifyWordProgress(null);
+            }
+            notifyProgress({
+                segmentIndex: clampedIdx,
+                segmentCount: chunks.length,
+                segmentProgress: clampedRatio,
+                state: "paused"
+            });
+            updateStatus(formatPausedSegmentStatus(clampedIdx, chunks.length));
+            return true;
+        }
+
+        if (seekOptions && seekOptions.autoPlay) {
+            startPlayback({ fromSegmentIndex: clampedIdx, fromSegmentRatio: clampedRatio });
+            return true;
+        }
+        notifyProgress({
+            segmentIndex: clampedIdx,
+            segmentCount: chunks.length,
+            segmentProgress: clampedRatio,
+            state: "idle"
+        });
+        updateStatus(
+            isSentenceUnit
+                ? `開始位置: ${clampedIdx + 1}文目`
+                : `開始位置: チャンク ${clampedIdx + 1}`
+        );
+        return true;
     }
 
     // 初期値のUI反映
@@ -2683,6 +2988,7 @@ export function initSpeechPlayer(options = {}) {
         pause: pausePlayback,
         resume: resumePlayback,
         start: startPlayback,
+        seekToSegment,
         setMode,
         setPanelOpen,
         setStartTokenId,
