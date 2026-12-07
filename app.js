@@ -2318,6 +2318,13 @@ paragraphSpeechPlayer = initSpeechPlayer({
   onActiveChunkChange: (chunkInfo) => {
     if (chunkInfo && Number.isInteger(chunkInfo.index)) {
       applyParagraphSpeechHighlight(chunkInfo.index);
+      if (
+        paragraphSentences.length >= 2 &&
+        chunkInfo.index >= 0 &&
+        chunkInfo.index < paragraphSentences.length
+      ) {
+        selectParagraphSentence(chunkInfo.index, { animate: true });
+      }
     } else {
       clearParagraphSpeechHighlight();
     }
