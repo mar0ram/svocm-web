@@ -4879,8 +4879,19 @@ function updateAiCorrectionUi(options = {}) {
   }
 
   if (treeAiCorrectNoteToggleBtn) {
-    treeAiCorrectNoteToggleBtn.classList.toggle("hidden", !canShowTreeNote);
-    treeAiCorrectNoteToggleBtn.disabled = !canShowTreeNote;
+    if (hasAi) {
+      treeAiCorrectNoteToggleBtn.classList.remove("hidden");
+      treeAiCorrectNoteToggleBtn.classList.toggle("is-placeholder", !canShowTreeNote);
+      treeAiCorrectNoteToggleBtn.disabled = !canShowTreeNote;
+      treeAiCorrectNoteToggleBtn.tabIndex = canShowTreeNote ? 0 : -1;
+      treeAiCorrectNoteToggleBtn.setAttribute("aria-hidden", String(!canShowTreeNote));
+    } else {
+      treeAiCorrectNoteToggleBtn.classList.add("hidden");
+      treeAiCorrectNoteToggleBtn.classList.remove("is-placeholder");
+      treeAiCorrectNoteToggleBtn.disabled = false;
+      treeAiCorrectNoteToggleBtn.tabIndex = 0;
+      treeAiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
+    }
   }
 
   if (hasAi) {
@@ -5009,7 +5020,10 @@ function resetAiCorrectionState() {
   }
   if (treeAiCorrectNoteToggleBtn) {
     treeAiCorrectNoteToggleBtn.classList.add("hidden");
+    treeAiCorrectNoteToggleBtn.classList.remove("is-placeholder");
     treeAiCorrectNoteToggleBtn.disabled = false;
+    treeAiCorrectNoteToggleBtn.tabIndex = 0;
+    treeAiCorrectNoteToggleBtn.removeAttribute("aria-hidden");
   }
   hideAiCorrectNote({
     collapse: aiCorrectNoteCollapse,
