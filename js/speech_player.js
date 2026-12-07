@@ -287,6 +287,7 @@ export function initSpeechPlayer(options = {}) {
         onAuthRequired,
         onActiveChunkChange,
         onWordProgress,
+        onProgress,
         onPlayStateChange,
         onPanelOpenChange,
         onStartTokenChange,
@@ -419,6 +420,8 @@ export function initSpeechPlayer(options = {}) {
     let isPickMode = false;
     let startTokenId = null;
     let startTokenSource = null; // "manual" | "highlight" | null
+    let startSegmentIndex = 0;
+    let startSegmentRatio = 0;
     let pausedContext = null;
     let activeBackendRun = null;
     let lastActiveTokenId = null;
