@@ -89,6 +89,11 @@ const paragraphCorefToggleBtn = document.getElementById("paragraph-coref-toggle-
 const paragraphSpeechBar = document.getElementById("paragraph-speech-bar");
 const paragraphSpeechPlayBtn = document.getElementById("paragraph-speech-play-btn");
 const paragraphSpeechStopBtn = document.getElementById("paragraph-speech-stop-btn");
+const paragraphSpeechSeekBar = document.getElementById("paragraph-speech-seek-bar");
+const paragraphSpeechSeekSegments = document.getElementById("paragraph-speech-seek-segments");
+const paragraphSpeechSeekNotches = document.getElementById("paragraph-speech-seek-notches");
+const paragraphSpeechSeekThumb = document.getElementById("paragraph-speech-seek-thumb");
+const paragraphSpeechSeekTooltip = document.getElementById("paragraph-speech-seek-tooltip");
 const paragraphSpeechStatusText = document.getElementById("paragraph-speech-status-text");
 const paragraphSpeechSettingsToggleBtn = document.getElementById("paragraph-speech-settings-toggle-btn");
 const paragraphSpeechSettingsCollapse = document.getElementById("paragraph-speech-settings-collapse");
@@ -179,6 +184,10 @@ let isParagraphSpeechPlaybackActive = false;
 let activeParagraphSpeechSentenceIndex = -1;
 let activeParagraphSpeechWordProgress = null;
 let paragraphSpeechSentenceWords = [];
+let paragraphSpeechSeekDragging = false;
+let paragraphSpeechSeekSnapped = false;
+let paragraphSpeechSeekCurrentSeg = 0;
+let paragraphSpeechSeekCurrentRatio = 0;
 
 const paragraphTabPill = createSlidingTabPill(paragraphSentenceTabs, {
   buttonSelector: ".paragraph-tab-btn",
@@ -2298,6 +2307,296 @@ if (paragraphSpeechSettingsToggleBtn) {
   });
 }
 
+const PARAGRAPH_SEEK_GAP_PX = 5;
+
+function calcParagraphSeekThumbLeft(segIndex, ratio, count) {
+  const clampedRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
+  if (count <= 1) {
+    return `${(clampedRatio * 100).toFixed(3)}%`;
+  }
+  const clampedSeg = Math.max(0, Math.min(count - 1, Math.floor(Number(segIndex) || 0)));
+  if (clampedSeg === 0 && clampedRatio <= 0) {
+    return "0%";
+  }
+  if (clampedRatio <= 0) {
+    const pct = (clampedSeg / count) * 100;
+    const offsetPx = ((2 * clampedSeg - count) / (2 * count)) * PARAGRAPH_SEEK_GAP_PX;
+    return `calc(${pct.toFixed(4)}% + ${offsetPx.toFixed(2)}px)`;
+  }
+  const pos = clampedSeg + clampedRatio;
+  const pct = (pos / count) * 100;
+  const offsetPx = (clampedSeg - (pos * (count - 1)) / count) * PARAGRAPH_SEEK_GAP_PX;
+  return `calc(${pct.toFixed(4)}% + ${offsetPx.toFixed(2)}px)`;
+}
+
+function renderParagraphSpeechSeekBar(sentenceCount) {
+  if (!paragraphSpeechSeekBar || !paragraphSpeechSeekSegments || !paragraphSpeechSeekNotches) {
+    return;
+  }
+  const count = Math.max(0, Math.floor(Number(sentenceCount) || 0));
+  paragraphSpeechSeekSegments.innerHTML = "";
+  paragraphSpeechSeekNotches.innerHTML = "";
+
+  if (count < 2) {
+    paragraphSpeechSeekBar.classList.add("is-disabled");
+    paragraphSpeechSeekBar.classList.remove("is-dragging", "is-snapped", "has-custom-seek");
+    if (paragraphSpeechSeekThumb) {
+      paragraphSpeechSeekThumb.style.left = "0%";
+    }
+    if (paragraphSpeechSeekTooltip) {
+      paragraphSpeechSeekTooltip.textContent = "1文目";
+    }
+    paragraphSpeechSeekBar.setAttribute("aria-valuenow", "0");
+    paragraphSpeechSeekBar.setAttribute("aria-valuetext", "1文目");
+    return;
+  }
+
+  paragraphSpeechSeekBar.classList.remove("is-disabled");
+
+  for (let i = 0; i < count; i++) {
+    const segEl = document.createElement("div");
+    segEl.className = "paragraph-speech-seek-seg";
+    segEl.dataset.index = String(i);
+
+    const fillEl = document.createElement("div");
+    fillEl.className = "paragraph-speech-seek-seg-fill";
+    segEl.appendChild(fillEl);
+    paragraphSpeechSeekSegments.appendChild(segEl);
+  }
+
+  for (let i = 1; i < count; i++) {
+    const notchEl = document.createElement("span");
+    notchEl.className = "paragraph-speech-seek-notch";
+    notchEl.dataset.index = String(i);
+    const pct = (i / count) * 100;
+    const offsetPx = ((2 * i - count) / (2 * count)) * PARAGRAPH_SEEK_GAP_PX;
+    notchEl.style.left = `calc(${pct.toFixed(4)}% + ${offsetPx.toFixed(2)}px)`;
+    paragraphSpeechSeekNotches.appendChild(notchEl);
+  }
+
+  updateParagraphSpeechSeekUi(0, 0, { snapped: false, customSeek: false });
+}
+
+function updateParagraphSpeechSeekUi(segIndex, ratio = 0, options = {}) {
+  const count = paragraphSentences.length;
+  if (!paragraphSpeechSeekBar || count < 2) return;
+
+  const clampedSeg = Math.max(0, Math.min(count - 1, Math.floor(Number(segIndex) || 0)));
+  const clampedRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
+  const snapped = Boolean(options.snapped);
+
+  paragraphSpeechSeekCurrentSeg = clampedSeg;
+  paragraphSpeechSeekCurrentRatio = clampedRatio;
+  paragraphSpeechSeekSnapped = snapped;
+
+  if (paragraphSpeechSeekSegments) {
+    const segEls = paragraphSpeechSeekSegments.children;
+    for (let i = 0; i < segEls.length; i++) {
+      const segEl = segEls[i];
+      const fillEl = segEl.firstElementChild;
+      let fillPct = 0;
+      if (i < clampedSeg) {
+        fillPct = 100;
+      } else if (i === clampedSeg) {
+        fillPct = clampedRatio * 100;
+      }
+      if (fillEl) {
+        fillEl.style.width = `${fillPct.toFixed(2)}%`;
+      }
+      segEl.classList.toggle("is-active-seg", i === clampedSeg);
+    }
+  }
+
+  if (paragraphSpeechSeekNotches) {
+    const notchEls = paragraphSpeechSeekNotches.children;
+    for (let i = 0; i < notchEls.length; i++) {
+      const notchIdx = Number(notchEls[i].dataset.index);
+      notchEls[i].classList.toggle("is-passed", clampedSeg >= notchIdx);
+      notchEls[i].classList.toggle(
+        "is-snapped",
+        snapped && clampedRatio === 0 && clampedSeg === notchIdx
+      );
+    }
+  }
+
+  if (paragraphSpeechSeekThumb) {
+    paragraphSpeechSeekThumb.style.left = calcParagraphSeekThumbLeft(
+      clampedSeg,
+      clampedRatio,
+      count
+    );
+  }
+
+  if (paragraphSpeechSeekTooltip) {
+    paragraphSpeechSeekTooltip.textContent = `${clampedSeg + 1}文目`;
+  }
+
+  paragraphSpeechSeekBar.classList.toggle("is-snapped", snapped);
+  if (typeof options.customSeek === "boolean") {
+    paragraphSpeechSeekBar.classList.toggle("has-custom-seek", options.customSeek);
+  }
+
+  const totalPct = Math.round(((clampedSeg + clampedRatio) / count) * 100);
+  paragraphSpeechSeekBar.setAttribute("aria-valuenow", String(totalPct));
+  paragraphSpeechSeekBar.setAttribute(
+    "aria-valuetext",
+    clampedRatio <= 0 ? `${clampedSeg + 1}文目の開始位置` : `${clampedSeg + 1}文目`
+  );
+}
+
+function resetParagraphSpeechSeekBar() {
+  paragraphSpeechSeekDragging = false;
+  paragraphSpeechSeekSnapped = false;
+  paragraphSpeechSeekCurrentSeg = 0;
+  paragraphSpeechSeekCurrentRatio = 0;
+  renderParagraphSpeechSeekBar(0);
+}
+
+function resolveParagraphSeekFromClientX(clientX) {
+  const count = paragraphSentences.length;
+  if (!paragraphSpeechSeekBar || count < 2) {
+    return { segmentIndex: 0, ratio: 0, snapped: false };
+  }
+  const rect = paragraphSpeechSeekBar.getBoundingClientRect();
+  if (rect.width <= 0) {
+    return { segmentIndex: 0, ratio: 0, snapped: false };
+  }
+
+  const relX = Math.max(0, Math.min(rect.width, clientX - rect.left));
+  const segW = Math.max(1, (rect.width - (count - 1) * PARAGRAPH_SEEK_GAP_PX) / count);
+  const snapThreshold = Math.min(14, Math.max(7, segW * 0.28));
+
+  let nearestSnapIdx = -1;
+  let nearestSnapDist = Infinity;
+  for (let i = 0; i < count; i++) {
+    const snapX = i === 0 ? 0 : i * segW + (i - 0.5) * PARAGRAPH_SEEK_GAP_PX;
+    const dist = Math.abs(relX - snapX);
+    if (dist <= snapThreshold && dist < nearestSnapDist) {
+      nearestSnapDist = dist;
+      nearestSnapIdx = i;
+    }
+  }
+  if (nearestSnapIdx !== -1) {
+    return { segmentIndex: nearestSnapIdx, ratio: 0, snapped: true };
+  }
+
+  for (let i = 0; i < count; i++) {
+    const segStart = i * (segW + PARAGRAPH_SEEK_GAP_PX);
+    const segEnd = segStart + segW;
+    if (relX <= segEnd) {
+      const ratio = Math.max(0, Math.min(0.96, (relX - segStart) / segW));
+      return { segmentIndex: i, ratio, snapped: false };
+    }
+    if (i + 1 < count && relX < segEnd + PARAGRAPH_SEEK_GAP_PX) {
+      return { segmentIndex: i + 1, ratio: 0, snapped: true };
+    }
+  }
+
+  return { segmentIndex: count - 1, ratio: 0.96, snapped: false };
+}
+
+function commitParagraphSpeechSeek(segIndex, ratio, snapped) {
+  const count = paragraphSentences.length;
+  if (!paragraphSpeechPlayer || count < 2) return;
+  const clampedSeg = Math.max(0, Math.min(count - 1, Math.floor(Number(segIndex) || 0)));
+  const clampedRatio = Math.max(0, Math.min(0.96, Number(ratio) || 0));
+  const isIdle = !paragraphSpeechPlayer.isPlaying() && !paragraphSpeechPlayer.isPaused();
+
+  paragraphSpeechPlayer.seekToSegment(clampedSeg, clampedRatio);
+
+  if (isIdle) {
+    const hasCustom = clampedSeg > 0 || clampedRatio > 0;
+    updateParagraphSpeechSeekUi(clampedSeg, clampedRatio, {
+      snapped: Boolean(snapped),
+      customSeek: hasCustom
+    });
+    selectParagraphSentence(clampedSeg, { animate: true });
+  }
+}
+
+function initParagraphSpeechSeekControls() {
+  if (!paragraphSpeechSeekBar) return;
+
+  let activePointerId = null;
+
+  paragraphSpeechSeekBar.addEventListener("pointerdown", (e) => {
+    if (paragraphSentences.length < 2 || paragraphSpeechSeekBar.classList.contains("is-disabled")) {
+      return;
+    }
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+
+    activePointerId = e.pointerId;
+    paragraphSpeechSeekDragging = true;
+    paragraphSpeechSeekBar.classList.add("is-dragging");
+    try {
+      paragraphSpeechSeekBar.setPointerCapture(e.pointerId);
+    } catch (_) { }
+
+    const resolved = resolveParagraphSeekFromClientX(e.clientX);
+    updateParagraphSpeechSeekUi(resolved.segmentIndex, resolved.ratio, {
+      snapped: resolved.snapped
+    });
+  });
+
+  paragraphSpeechSeekBar.addEventListener("pointermove", (e) => {
+    if (!paragraphSpeechSeekDragging || e.pointerId !== activePointerId) return;
+    e.preventDefault();
+
+    const resolved = resolveParagraphSeekFromClientX(e.clientX);
+    updateParagraphSpeechSeekUi(resolved.segmentIndex, resolved.ratio, {
+      snapped: resolved.snapped
+    });
+  });
+
+  function finishSeekDrag(e) {
+    if (!paragraphSpeechSeekDragging || e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    paragraphSpeechSeekDragging = false;
+    paragraphSpeechSeekBar.classList.remove("is-dragging");
+    try {
+      if (paragraphSpeechSeekBar.hasPointerCapture(e.pointerId)) {
+        paragraphSpeechSeekBar.releasePointerCapture(e.pointerId);
+      }
+    } catch (_) { }
+
+    commitParagraphSpeechSeek(
+      paragraphSpeechSeekCurrentSeg,
+      paragraphSpeechSeekCurrentRatio,
+      paragraphSpeechSeekSnapped
+    );
+  }
+
+  paragraphSpeechSeekBar.addEventListener("pointerup", finishSeekDrag);
+  paragraphSpeechSeekBar.addEventListener("pointercancel", finishSeekDrag);
+
+  paragraphSpeechSeekBar.addEventListener("keydown", (e) => {
+    const count = paragraphSentences.length;
+    if (count < 2 || paragraphSpeechSeekBar.classList.contains("is-disabled")) return;
+
+    let nextSeg = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      nextSeg = Math.min(count - 1, paragraphSpeechSeekCurrentSeg + 1);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      nextSeg =
+        paragraphSpeechSeekCurrentRatio > 0.05
+          ? paragraphSpeechSeekCurrentSeg
+          : Math.max(0, paragraphSpeechSeekCurrentSeg - 1);
+    } else if (e.key === "Home") {
+      nextSeg = 0;
+    } else if (e.key === "End") {
+      nextSeg = count - 1;
+    }
+
+    if (nextSeg === null) return;
+    e.preventDefault();
+    updateParagraphSpeechSeekUi(nextSeg, 0, { snapped: true });
+    commitParagraphSpeechSeek(nextSeg, 0, true);
+  });
+}
+
+initParagraphSpeechSeekControls();
+
 paragraphSpeechPlayer = initSpeechPlayer({
   toggleBtn: paragraphSpeechToggleBtn,
   panelEl: paragraphSpeechBar,
@@ -2333,6 +2632,16 @@ paragraphSpeechPlayer = initSpeechPlayer({
     activeParagraphSpeechWordProgress = progress || null;
     applyParagraphSpeechWordProgress(activeParagraphSpeechWordProgress);
   },
+  onProgress: (info) => {
+    if (paragraphSpeechSeekDragging || !info) return;
+    const isCustomIdle =
+      info.state === "idle" &&
+      (info.segmentIndex > 0 || (Number(info.segmentProgress) || 0) > 0);
+    updateParagraphSpeechSeekUi(info.segmentIndex, info.segmentProgress, {
+      snapped: isCustomIdle && (Number(info.segmentProgress) || 0) === 0,
+      customSeek: isCustomIdle
+    });
+  },
   onPlayStateChange: (playing, state) => {
     isParagraphSpeechPlaybackActive = Boolean(
       playing || state === "paused" || state === "loading"
@@ -2345,11 +2654,17 @@ paragraphSpeechPlayer = initSpeechPlayer({
       activeParagraphSpeechWordProgress = null;
       clearParagraphSpeechHighlight();
       clearParagraphSpeechWordProgress();
+      if (!paragraphSpeechSeekDragging) {
+        updateParagraphSpeechSeekUi(0, 0, { snapped: false, customSeek: false });
+      }
     }
   },
   onPanelOpenChange: (open) => {
     isParagraphSpeechPanelOpen = Boolean(open);
     if (open) {
+      if (!isParagraphPreviewOpen && paragraphSentences.length >= 2) {
+        setParagraphPreviewOpen(true);
+      }
       if (speechPlayer && speechPlayer.isPanelOpen()) {
         speechPlayer.setPanelOpen(false, { silent: true });
         isSpeechPanelOpen = false;
@@ -2366,6 +2681,7 @@ paragraphSpeechPlayer = initSpeechPlayer({
       activeParagraphSpeechWordProgress = null;
       clearParagraphSpeechHighlight();
       clearParagraphSpeechWordProgress();
+      updateParagraphSpeechSeekUi(0, 0, { snapped: false, customSeek: false });
     }
     syncToolDockActiveBadges();
   }
@@ -2663,6 +2979,7 @@ function resetParagraphNavState() {
   paragraphSpeechSentenceWords = [];
   clearParagraphSpeechHighlight();
   clearParagraphSpeechWordProgress();
+  resetParagraphSpeechSeekBar();
   paragraphSentences = [];
   paragraphBlocks = [];
   currentParagraphFullText = "";
@@ -2824,6 +3141,7 @@ function renderParagraphNavTabsAndPreview() {
     });
   }
 
+  renderParagraphSpeechSeekBar(paragraphSentences.length);
   syncParagraphMarkerToggleUi();
   updateParagraphNavUi({ animate: false, scrollTab: false });
 }
