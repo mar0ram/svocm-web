@@ -52,9 +52,16 @@ body.modal-open {
 }
 
 .container {
+    width: 100%;
     max-width: 960px;
+    min-width: 0;
     margin: 0 auto;
     padding: 24px 16px 60px;
+}
+
+.result-section {
+    width: 100%;
+    min-width: 0;
 }
 
 /* ヘッダーとサーバーステータス */
@@ -385,6 +392,8 @@ summary,
 
 /* 共通カード枠 */
 .card {
+    width: 100%;
+    min-width: 0;
     background: var(--bg-surface);
     padding: 20px;
     border-radius: var(--radius-lg);
@@ -406,6 +415,7 @@ summary,
     display: flex;
     justify-content: space-between;
     align-items: center;
+    min-width: 0;
     border-bottom: 1px solid var(--border-light);
     padding-bottom: 10px;
     margin-bottom: 14px;

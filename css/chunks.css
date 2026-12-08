@@ -432,6 +432,8 @@
     flex-direction: row;
     flex-wrap: wrap;
     align-items: stretch;
+    width: 100%;
+    min-width: 0;
     gap: 8px;
     margin-bottom: 16px;
 }
@@ -443,6 +445,7 @@
     justify-content: flex-end;
     gap: 4px;
     width: auto;
+    min-width: 0;
     max-width: 100%;
     padding: 7px 12px 9px;
     border-radius: 9px;
@@ -477,6 +480,7 @@
     justify-content: flex-start;
     gap: 4px;
     width: 100%;
+    min-width: 0;
 }
 
 .chunk-box.chunk-nested.is-expanded > .chunk-nested-header > .chunk-text,
@@ -533,9 +537,11 @@
 /* 展開される内側コンテナ（下方向へ滑らかに開閉・横に連結して折り返す） */
 .sub-chunks-collapse {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     opacity: 0;
     width: 100%;
+    min-width: 0;
     pointer-events: none;
     transition:
         grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
@@ -551,6 +557,7 @@
 .sub-chunks-collapse-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .sub-chunks-container {
@@ -560,6 +567,7 @@
     align-items: stretch;
     gap: 8px;
     width: 100%;
+    min-width: 0;
     padding: 8px 0 0;
     margin-left: 0;
     background: transparent;
@@ -588,6 +596,7 @@
     align-items: flex-start;
     justify-content: flex-end;
     gap: 4px;
+    min-width: 0;
     max-width: 100%;
     padding: 6px 11px 8px;
     border-radius: 8px;
@@ -603,6 +612,7 @@
     font-weight: 500;
     line-height: 1.45;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
     word-break: break-word;
 }
 
@@ -649,6 +659,7 @@
     flex-wrap: wrap;
     align-items: stretch;
     gap: 6px;
+    min-width: 0;
     max-width: 100%;
     padding: 7px 9px 9px;
     border-radius: 9px;
@@ -677,6 +688,7 @@
     font-weight: 500;
     line-height: 1.45;
     color: var(--text-primary);
+    overflow-wrap: anywhere;
     word-break: break-word;
     flex: 0 1 auto;
     min-width: 0;

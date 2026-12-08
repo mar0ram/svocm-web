@@ -150,6 +150,7 @@ const corefToggleBtn = document.getElementById("coref-toggle-btn");
 let currentTreeZoom = 1.0;
 let baseTreeWidth = 520;
 let baseTreeHeight = 300;
+let isTreeAutoFitMode = true;
 let isTreeFullscreen = false;
 let savedScrollBeforeTreeFullscreen = null;
 let currentRenderedText = "";
@@ -613,24 +614,28 @@ function fitTreeToContainer() {
   if (treeContainer && baseTreeWidth > 0) {
     const containerW = Math.max(treeContainer.clientWidth - 24, 200);
     const fitScale = Math.min(1.0, containerW / baseTreeWidth);
+    isTreeAutoFitMode = true;
     applyTreeZoom(fitScale);
   }
 }
 
 if (zoomInBtn) {
-  zoomInBtn.addEventListener("click", () =>
-    applyTreeZoom(currentTreeZoom + 0.15, getTreeViewportCenterPivot())
-  );
+  zoomInBtn.addEventListener("click", () => {
+    isTreeAutoFitMode = false;
+    applyTreeZoom(currentTreeZoom + 0.15, getTreeViewportCenterPivot());
+  });
 }
 if (zoomOutBtn) {
-  zoomOutBtn.addEventListener("click", () =>
-    applyTreeZoom(currentTreeZoom - 0.15, getTreeViewportCenterPivot())
-  );
+  zoomOutBtn.addEventListener("click", () => {
+    isTreeAutoFitMode = false;
+    applyTreeZoom(currentTreeZoom - 0.15, getTreeViewportCenterPivot());
+  });
 }
 if (zoomResetBtn) {
-  zoomResetBtn.addEventListener("click", () =>
-    applyTreeZoom(1.0, getTreeViewportCenterPivot())
-  );
+  zoomResetBtn.addEventListener("click", () => {
+    isTreeAutoFitMode = false;
+    applyTreeZoom(1.0, getTreeViewportCenterPivot());
+  });
 }
 if (zoomFitBtn) {
   zoomFitBtn.addEventListener("click", () => fitTreeToContainer());
@@ -704,6 +709,7 @@ function initTreeInteractions() {
     (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
+      isTreeAutoFitMode = false;
       const clampedDelta = Math.max(-120, Math.min(120, e.deltaY));
       const scaleFactor = Math.exp(-clampedDelta * 0.0018);
       applyTreeZoom(currentTreeZoom * scaleFactor, {
@@ -762,6 +768,7 @@ function initTreeInteractions() {
           return;
         }
         const nextZoom = pinchState.startZoom * (dist / pinchState.startDist);
+        isTreeAutoFitMode = false;
         applyTreeZoom(nextZoom, {
           fromClientX: pinchState.lastMidX,
           fromClientY: pinchState.lastMidY,
@@ -6170,3 +6177,96 @@ function showWarning(msg) {
   warningBox.textContent = msg;
   warningBox.classList.remove("hidden");
 }
+
+// 6. 画面サイズ・向き・コンテナ幅変更時の即時レイアウト追従
+function syncResponsiveLayoutNow() {
+  const isResultVisible = Boolean(enResult && !enResult.classList.contains("hidden"));
+  if (!isResultVisible) return;
+
+  const canShowTree = !isStudyModeActive || currentStudyStep >= 3;
+  const treeEl = document.getElementById("en-tree");
+  if (canShowTree && isTreeAutoFitMode && treeEl && treeEl.clientWidth > 0) {
+    fitTreeToContainer();
+  }
+
+  if (paragraphSentences.length >= 2 && paragraphSentenceTabs) {
+    paragraphTabPill.sync({ animate: false });
+    const activeTabBtn = paragraphSentenceTabs.querySelector(".paragraph-tab-btn.active");
+    const tabsScrollEl = paragraphSentenceTabs.closest(".paragraph-tabs-scroll");
+    if (activeTabBtn && tabsScrollEl) {
+      const containerRect = tabsScrollEl.getBoundingClientRect();
+      const btnRect = activeTabBtn.getBoundingClientRect();
+      const pad = 12;
+      if (btnRect.left < containerRect.left + pad) {
+        tabsScrollEl.scrollLeft = Math.max(
+          0,
+          tabsScrollEl.scrollLeft - (containerRect.left + pad - btnRect.left)
+        );
+      } else if (btnRect.right > containerRect.right - pad) {
+        tabsScrollEl.scrollLeft += btnRect.right - (containerRect.right - pad);
+      }
+    }
+  }
+
+  if (isStudyModeActive) {
+    studyStepTabPill.sync({ animate: false });
+  }
+  if (currentAiAnalysis) {
+    aiSourceTabPill.sync({ animate: false });
+    treeAiSourceTabPill.sync({ animate: false });
+  }
+  if (interpretationTabPill) {
+    interpretationTabPill.sync({ animate: false });
+  }
+  if (speechPlayer && speechPlayer.isPanelOpen()) {
+    speechPlayer.syncModeTabPill(false);
+  }
+}
+
+function initResponsiveLayoutSync() {
+  let layoutRafId = null;
+  let lastTreeWidth = -1;
+
+  function scheduleSync(treeOnly = false) {
+    if (treeOnly) {
+      const treeEl = document.getElementById("en-tree");
+      const w = treeEl ? treeEl.clientWidth : 0;
+      if (w <= 0 || w === lastTreeWidth) return;
+      lastTreeWidth = w;
+    }
+    if (layoutRafId !== null) return;
+    layoutRafId = requestAnimationFrame(() => {
+      layoutRafId = null;
+      const treeEl = document.getElementById("en-tree");
+      if (treeEl && treeEl.clientWidth > 0) {
+        lastTreeWidth = treeEl.clientWidth;
+      }
+      syncResponsiveLayoutNow();
+    });
+  }
+
+  window.addEventListener("resize", () => scheduleSync(false), { passive: true });
+  window.addEventListener("orientationchange", () => scheduleSync(false), { passive: true });
+  if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+    window.visualViewport.addEventListener("resize", () => scheduleSync(false), { passive: true });
+  }
+
+  if (typeof window.ResizeObserver === "function") {
+    const containerEl = document.querySelector(".container");
+    const treeEl = document.getElementById("en-tree");
+    const observer = new window.ResizeObserver((entries) => {
+      let onlyTree = true;
+      for (const entry of entries) {
+        if (entry.target !== treeEl) {
+          onlyTree = false;
+          break;
+        }
+      }
+      scheduleSync(onlyTree);
+    });
+    if (containerEl) observer.observe(containerEl);
+    if (treeEl) observer.observe(treeEl);
+  }
+}
+
+initResponsiveLayoutSync();

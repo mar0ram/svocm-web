@@ -223,7 +223,10 @@ body.tree-fullscreen-open {
 /* 共通の下方向展開・収納アニメーション */
 .smooth-collapse {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
+    width: 100%;
+    min-width: 0;
     opacity: 0;
     margin-bottom: 0;
     pointer-events: none;
@@ -242,9 +245,11 @@ body.tree-fullscreen-open {
 .smooth-collapse-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .smooth-collapse-content {
+    min-width: 0;
     transform: translateY(-6px);
     transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -326,7 +331,10 @@ details.collapsible-card.is-open > .collapsible-summary::after {
 
 .collapsible-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
+    width: 100%;
+    min-width: 0;
     opacity: 0;
     pointer-events: none;
     transition:
@@ -343,9 +351,11 @@ details.collapsible-card.is-open > .collapsible-body {
 .collapsible-body-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .collapsible-content {
+    min-width: 0;
     padding: 16px 20px 20px;
     background: var(--bg-surface);
     transform: translateY(-6px);
@@ -358,6 +368,8 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 
 /* テーブル共通（トークン一覧・文法網羅チェッカー） */
 .table-wrapper {
+    width: 100%;
+    min-width: 0;
     overflow-x: auto;
 }
 
@@ -537,7 +549,10 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 
 .translation-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
+    width: 100%;
+    min-width: 0;
     opacity: 1;
     transition: grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
 }
@@ -551,11 +566,13 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 .translation-body-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .translation-body-content {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 14px;
     margin-top: 14px;
     padding-top: 14px;
@@ -571,6 +588,7 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 .translation-block {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 8px;
     padding: 12px 14px;
     background: var(--bg-subtle);
@@ -1071,7 +1089,10 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 
 .ai-correct-note-collapse {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
+    width: 100%;
+    min-width: 0;
     opacity: 0;
     margin-bottom: 0;
     pointer-events: none;
@@ -1091,6 +1112,7 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 .ai-correct-note-collapse-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .ai-correct-note {
@@ -1429,6 +1451,8 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 .study-mode-bar {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
     gap: 10px;
     margin-bottom: 0;
     padding: 12px 14px;
@@ -1794,6 +1818,8 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
 .speech-player-bar {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
     gap: 0;
     margin-bottom: 0;
     padding: 12px 14px;
@@ -2062,7 +2088,10 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
 
 .speech-settings-collapse {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
+    width: 100%;
+    min-width: 0;
     opacity: 0;
     pointer-events: none;
     transition:
@@ -2079,11 +2108,13 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
 .speech-settings-collapse-inner {
     overflow: hidden;
     min-height: 0;
+    min-width: 0;
 }
 
 .speech-settings-collapse-content {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 10px;
     padding-top: 10px;
     transform: translateY(-6px);
@@ -2098,6 +2129,7 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    min-width: 0;
     gap: 10px 14px;
     padding-top: 8px;
     border-top: 1px solid var(--border-light);
@@ -2106,6 +2138,8 @@ body.study-mode-active[data-study-step="3"] #en-translation-card {
 .speech-control-group {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
     gap: 6px;
 }
 
@@ -2376,6 +2410,8 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 .coref-map-panel {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
     gap: 10px;
     margin-bottom: 0;
     padding: 12px 14px;
@@ -2742,16 +2778,17 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 .coref-token,
 .coref-preview-span {
     display: inline;
+    border: 1.5px solid transparent;
     border-radius: 4px;
     padding: 0 3px;
     cursor: pointer;
-    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+    -webkit-box-decoration-break: slice;
+    box-decoration-break: slice;
 }
 
 .coref-chunk-span {
-    padding: 1px 4px;
+    padding: 0 3px;
 }
 
 .coref-token.is-coref-mention,
@@ -2772,6 +2809,7 @@ body.speech-pick-mode #en-tree .tree-hl-token {
     .coref-token:hover,
     .coref-preview-span:hover {
         background-color: var(--coref-bg);
+        border-color: var(--coref-border);
         border-bottom-color: var(--coref-badge-bg);
     }
 }
@@ -2845,22 +2883,38 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 .coref-preview-span.is-coref-mention.is-coref-focused {
     background-color: var(--coref-bg-strong);
     color: var(--coref-fg);
-    border-bottom: 2px solid var(--coref-badge-bg);
-    box-shadow: 0 0 0 2px var(--coref-badge-bg);
+    border: 1.5px solid var(--coref-badge-bg);
 }
 
 .coref-token.is-coref-antecedent.is-coref-focused,
 .coref-preview-span.is-coref-antecedent.is-coref-focused {
     background-color: var(--coref-bg);
     color: var(--coref-fg);
-    border-bottom: 2px dashed var(--coref-badge-bg);
-    box-shadow: 0 0 0 2px var(--coref-border);
+    border: 1.5px solid var(--coref-border);
+    border-bottom: 1.5px dashed var(--coref-badge-bg);
+}
+
+.coref-token.is-coref-cont-left,
+.coref-preview-span.is-coref-cont-left {
+    border-left-color: transparent !important;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    padding-left: 1px;
+}
+
+.coref-token.is-coref-cont-right,
+.coref-preview-span.is-coref-cont-right {
+    border-right-color: transparent !important;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-right: 1px;
 }
 
 /* 複数文（パラグラフ）の1文ずつ切替ナビゲーション */
 .paragraph-nav-bar {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     gap: 10px;
     padding: 14px 16px;
 }
@@ -3250,6 +3304,8 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 }
 
 .paragraph-tabs-scroll {
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     padding: 16px 8px;
@@ -3355,6 +3411,8 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 }
 
 .paragraph-preview-box {
+    width: 100%;
+    min-width: 0;
     padding: 12px 14px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-light);
@@ -3468,14 +3526,18 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 .paragraph-preview-content {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
     gap: 10px;
 }
 
 .paragraph-preview-para {
     margin: 0;
+    min-width: 0;
     font-size: 0.94rem;
     line-height: 1.85;
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
     word-break: break-word;
 }
 

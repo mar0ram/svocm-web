@@ -163,7 +163,7 @@ export function createSlidingTabPill(container, options = {}) {
     let isAnimating = false;
     let lastRect = null;
     let liveRect = null;
-    let resizeTimer = null;
+    let resizeRafId = null;
     let resizeObserver = null;
 
     function ensureElements() {
@@ -505,37 +505,50 @@ export function createSlidingTabPill(container, options = {}) {
         renderTrack(null);
     }
 
-    function scheduleResizeSync() {
-        if (resizeTimer) clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-            resizeTimer = null;
-            if (isAnimating) return;
-            const activeBtn = findActiveButton();
-            if (activeBtn) {
-                moveTo(activeBtn, { animate: false });
-            } else {
-                renderTrack(null);
-            }
-        }, 80);
+    function runImmediateResizeSync() {
+        resizeRafId = null;
+        const activeBtn = findActiveButton();
+        if (activeBtn) {
+            moveTo(activeBtn, { animate: false });
+        } else {
+            cancelAnimation();
+            renderTrack(null);
+        }
     }
 
-    window.addEventListener("resize", scheduleResizeSync);
+    function scheduleResizeSync() {
+        if (resizeRafId !== null) return;
+        resizeRafId = requestAnimationFrame(runImmediateResizeSync);
+    }
+
+    window.addEventListener("resize", scheduleResizeSync, { passive: true });
+    window.addEventListener("orientationchange", scheduleResizeSync, { passive: true });
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+        window.visualViewport.addEventListener("resize", scheduleResizeSync, { passive: true });
+    }
     if (typeof window.ResizeObserver === "function") {
         resizeObserver = new window.ResizeObserver(() => {
             scheduleResizeSync();
         });
         resizeObserver.observe(container);
+        if (container.parentElement) {
+            resizeObserver.observe(container.parentElement);
+        }
     }
 
     ensureElements();
 
     function destroy() {
         cancelAnimation();
-        if (resizeTimer) {
-            clearTimeout(resizeTimer);
-            resizeTimer = null;
+        if (resizeRafId !== null) {
+            cancelAnimationFrame(resizeRafId);
+            resizeRafId = null;
         }
         window.removeEventListener("resize", scheduleResizeSync);
+        window.removeEventListener("orientationchange", scheduleResizeSync);
+        if (window.visualViewport && typeof window.visualViewport.removeEventListener === "function") {
+            window.visualViewport.removeEventListener("resize", scheduleResizeSync);
+        }
         if (resizeObserver) {
             resizeObserver.disconnect();
             resizeObserver = null;

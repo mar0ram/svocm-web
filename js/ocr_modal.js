@@ -228,8 +228,12 @@ export function initOcrModal({
         if (!workingCanvas || !canvasWrap) return;
 
         const wrapRect = canvasWrap.getBoundingClientRect();
+        const viewportH =
+            window.visualViewport && window.visualViewport.height
+                ? window.visualViewport.height
+                : window.innerHeight;
         const maxW = Math.max((wrapRect.width || 320) - 16, 200);
-        const maxH = Math.max(Math.min(window.innerHeight * 0.55 - 16, 520), 200);
+        const maxH = Math.max(Math.min(viewportH * 0.55 - 16, 520), 200);
 
         const scale = Math.min(maxW / workingCanvas.width, maxH / workingCanvas.height);
         dispW = Math.max(1, Math.round(workingCanvas.width * scale));
@@ -715,9 +719,28 @@ export function initOcrModal({
         }
     });
 
-    window.addEventListener("resize", () => {
-        if (isModalOpen() && !cropStep.classList.contains("hidden")) {
-            layoutCanvas();
-        }
-    });
+    let layoutRafId = null;
+
+    function scheduleCanvasLayout() {
+        if (!isModalOpen() || cropStep.classList.contains("hidden")) return;
+        if (layoutRafId !== null) return;
+        layoutRafId = requestAnimationFrame(() => {
+            layoutRafId = null;
+            if (isModalOpen() && !cropStep.classList.contains("hidden")) {
+                layoutCanvas();
+            }
+        });
+    }
+
+    window.addEventListener("resize", scheduleCanvasLayout, { passive: true });
+    window.addEventListener("orientationchange", scheduleCanvasLayout, { passive: true });
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+        window.visualViewport.addEventListener("resize", scheduleCanvasLayout, { passive: true });
+    }
+    if (typeof window.ResizeObserver === "function" && canvasWrap) {
+        const canvasResizeObserver = new window.ResizeObserver(() => {
+            scheduleCanvasLayout();
+        });
+        canvasResizeObserver.observe(canvasWrap);
+    }
 }

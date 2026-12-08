@@ -247,14 +247,20 @@ function buildNonOverlappingSegments(spans, textLength, focusedGroupId) {
         }
     });
 
-    const badged = new Set();
+    const segsBySpan = new Map();
     merged.forEach((seg) => {
-        if (!badged.has(seg.span)) {
-            seg.showBadge = true;
-            badged.add(seg.span);
-        } else {
-            seg.showBadge = false;
+        if (!segsBySpan.has(seg.span)) {
+            segsBySpan.set(seg.span, []);
         }
+        segsBySpan.get(seg.span).push(seg);
+    });
+
+    segsBySpan.forEach((list) => {
+        list.forEach((seg, idx) => {
+            seg.showBadge = idx === 0;
+            seg.contLeft = idx > 0;
+            seg.contRight = idx < list.length - 1;
+        });
     });
 
     return merged;
@@ -481,7 +487,9 @@ export function initCorefMap(options = {}) {
                 "coref-token",
                 "is-coref-mention",
                 "is-coref-antecedent",
-                "is-coref-focused"
+                "is-coref-focused",
+                "is-coref-cont-left",
+                "is-coref-cont-right"
             );
             for (let i = 0; i < COREF_COLOR_COUNT; i++) {
                 el.classList.remove(`coref-color-${i}`);
@@ -508,6 +516,32 @@ export function initCorefMap(options = {}) {
             parent.removeChild(span);
             modifiedParents.add(parent);
         });
+
+        const splitNodes = Array.from(
+            previewContainer.querySelectorAll('[data-coref-split-cont="1"]')
+        ).reverse();
+        splitNodes.forEach((el) => {
+            const prev = el.previousSibling;
+            const parent = el.parentNode;
+            if (
+                prev &&
+                prev.nodeType === Node.ELEMENT_NODE &&
+                prev.tagName === el.tagName &&
+                prev.className === el.className
+            ) {
+                while (el.firstChild) {
+                    prev.appendChild(el.firstChild);
+                }
+                if (parent) {
+                    parent.removeChild(el);
+                    modifiedParents.add(parent);
+                }
+                modifiedParents.add(prev);
+            } else {
+                delete el.dataset.corefSplitCont;
+            }
+        });
+
         modifiedParents.forEach((parent) => {
             if (typeof parent.normalize === "function") {
                 parent.normalize();
@@ -623,6 +657,7 @@ export function initCorefMap(options = {}) {
 
         const tokenWinner = new Map();
         const firstWonTokenBySpan = new Map();
+        const lastWonTokenBySpan = new Map();
 
         const sortedTokenIds = Array.from(tokenCandidates.keys()).sort((a, b) => a - b);
         sortedTokenIds.forEach((tid) => {
@@ -633,6 +668,7 @@ export function initCorefMap(options = {}) {
             if (!firstWonTokenBySpan.has(winner)) {
                 firstWonTokenBySpan.set(winner, tid);
             }
+            lastWonTokenBySpan.set(winner, tid);
         });
 
         chunksContainer.classList.toggle("has-coref-focus", focusedGroupId !== null);
@@ -696,6 +732,12 @@ export function initCorefMap(options = {}) {
 
                 const wrapEl = document.createElement("span");
                 const winner = run.winner;
+                const firstTid = firstWonTokenBySpan.get(winner);
+                const lastTid = lastWonTokenBySpan.get(winner);
+                const runMinTid = Math.min(...run.tokenIds);
+                const runMaxTid = Math.max(...run.tokenIds);
+                const isContLeft = Number.isInteger(firstTid) && runMinTid > firstTid;
+                const isContRight = Number.isInteger(lastTid) && runMaxTid < lastTid;
                 wrapEl.className = [
                     "coref-token",
                     "coref-chunk-span",
@@ -703,13 +745,14 @@ export function initCorefMap(options = {}) {
                     winner.role === "mention" ? "is-coref-mention" : "is-coref-antecedent",
                     focusedGroupId !== null && winner.groupId === focusedGroupId
                         ? "is-coref-focused"
-                        : ""
+                        : "",
+                    isContLeft ? "is-coref-cont-left" : "",
+                    isContRight ? "is-coref-cont-right" : ""
                 ]
                     .filter(Boolean)
                     .join(" ");
                 wrapEl.dataset.corefGroupId = String(winner.groupId);
                 wrapEl.dataset.corefRole = winner.role;
-                const firstTid = firstWonTokenBySpan.get(winner);
                 if (run.tokenIds.includes(firstTid)) {
                     wrapEl.dataset.corefBadge = String(winner.groupId);
                 }
@@ -723,101 +766,131 @@ export function initCorefMap(options = {}) {
         });
     }
 
-    function wrapSentenceElementWithCorefSegments(sentSpanEl, sentenceText, segments) {
-        if (!sentSpanEl || !Array.isArray(segments) || segments.length === 0) return;
+    function splitNodeAtCharOffset(node, offset) {
+        if (!node || !node.parentNode) return;
+        const textLen = (node.textContent || "").length;
+        if (offset <= 0 || offset >= textLen) return;
 
-        const textNodes = [];
-        const walker = document.createTreeWalker(
-            sentSpanEl,
-            NodeFilter.SHOW_TEXT,
-            {
-                acceptNode: (node) => {
-                    if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
-                    const parentEl = node.parentElement;
-                    if (parentEl && parentEl.closest(".paragraph-preview-num")) {
-                        return NodeFilter.FILTER_REJECT;
+        if (node.nodeType === Node.TEXT_NODE) {
+            node.splitText(offset);
+            return;
+        }
+
+        if (node.nodeType === Node.ELEMENT_NODE) {
+            const rightClone = node.cloneNode(false);
+            rightClone.dataset.corefSplitCont = "1";
+            node.parentNode.insertBefore(rightClone, node.nextSibling);
+
+            let acc = 0;
+            const children = Array.from(node.childNodes);
+            for (let i = 0; i < children.length; i++) {
+                const child = children[i];
+                const childLen = (child.textContent || "").length;
+                if (acc >= offset) {
+                    rightClone.appendChild(child);
+                } else if (acc + childLen > offset) {
+                    splitNodeAtCharOffset(child, offset - acc);
+                    if (child.nextSibling) {
+                        rightClone.appendChild(child.nextSibling);
                     }
-                    return NodeFilter.FILTER_ACCEPT;
                 }
+                acc += childLen;
             }
-        );
+        }
+    }
 
+    function getDirectSentenceNodeRanges(sentSpanEl) {
+        const ranges = [];
         let cursor = 0;
-        let currNode = walker.nextNode();
-        while (currNode) {
-            const len = currNode.nodeValue.length;
-            textNodes.push({
-                node: currNode,
+        Array.from(sentSpanEl.childNodes).forEach((node) => {
+            if (
+                node.nodeType === Node.ELEMENT_NODE &&
+                node.classList &&
+                node.classList.contains("paragraph-preview-num")
+            ) {
+                return;
+            }
+            const len = (node.textContent || "").length;
+            if (len === 0) return;
+            ranges.push({
+                node,
                 start: cursor,
                 end: cursor + len
             });
             cursor += len;
-            currNode = walker.nextNode();
-        }
+        });
+        return { ranges, totalLength: cursor };
+    }
 
-        if (textNodes.length === 0 || cursor !== sentenceText.length) {
+    function wrapSentenceElementWithCorefSegments(sentSpanEl, sentenceText, segments) {
+        if (!sentSpanEl || !Array.isArray(segments) || segments.length === 0) return;
+
+        const initial = getDirectSentenceNodeRanges(sentSpanEl);
+        if (initial.ranges.length === 0 || initial.totalLength !== sentenceText.length) {
             return;
         }
 
-        const badgedSegs = new Set();
+        const boundarySet = new Set();
+        segments.forEach((seg) => {
+            if (seg.start > 0 && seg.start < sentenceText.length) {
+                boundarySet.add(seg.start);
+            }
+            if (seg.end > 0 && seg.end < sentenceText.length) {
+                boundarySet.add(seg.end);
+            }
+        });
 
-        textNodes.forEach(({ node, start: nodeStart, end: nodeEnd }) => {
-            const overlapping = segments.filter(
-                (seg) => seg.end > nodeStart && seg.start < nodeEnd
+        const sortedBoundaries = Array.from(boundarySet).sort((a, b) => a - b);
+        sortedBoundaries.forEach((boundary) => {
+            const { ranges } = getDirectSentenceNodeRanges(sentSpanEl);
+            const target = ranges.find(
+                (entry) => entry.start < boundary && boundary < entry.end
             );
-            if (overlapping.length === 0) return;
+            if (target) {
+                splitNodeAtCharOffset(target.node, boundary - target.start);
+            }
+        });
 
-            const frag = document.createDocumentFragment();
-            let localPos = nodeStart;
-            const textVal = node.nodeValue;
+        const finalInfo = getDirectSentenceNodeRanges(sentSpanEl);
+        if (finalInfo.totalLength !== sentenceText.length) return;
 
-            overlapping.forEach((seg) => {
-                const sliceStart = Math.max(nodeStart, seg.start);
-                const sliceEnd = Math.min(nodeEnd, seg.end);
-                if (sliceStart > localPos) {
-                    frag.appendChild(
-                        document.createTextNode(
-                            textVal.slice(localPos - nodeStart, sliceStart - nodeStart)
-                        )
-                    );
-                }
+        const segmentTargets = segments.map((seg) => ({
+            seg,
+            nodes: finalInfo.ranges
+                .filter((entry) => entry.start >= seg.start && entry.end <= seg.end)
+                .map((entry) => entry.node)
+        }));
 
-                const wrapEl = document.createElement("span");
-                const spanInfo = seg.span;
-                wrapEl.className = [
-                    "coref-preview-span",
-                    `coref-color-${spanInfo.colorIndex}`,
-                    spanInfo.role === "mention" ? "is-coref-mention" : "is-coref-antecedent",
-                    focusedGroupId !== null && spanInfo.groupId === focusedGroupId
-                        ? "is-coref-focused"
-                        : ""
-                ]
-                    .filter(Boolean)
-                    .join(" ");
-                wrapEl.dataset.corefGroupId = String(spanInfo.groupId);
-                wrapEl.dataset.corefRole = spanInfo.role;
-                if (seg.showBadge && !badgedSegs.has(seg)) {
-                    wrapEl.dataset.corefBadge = String(spanInfo.groupId);
-                    badgedSegs.add(seg);
-                }
-                wrapEl.title = buildCorefTooltip(spanInfo);
-                wrapEl.textContent = textVal.slice(
-                    sliceStart - nodeStart,
-                    sliceEnd - nodeStart
-                );
-                frag.appendChild(wrapEl);
-                localPos = sliceEnd;
+        segmentTargets.forEach(({ seg, nodes }) => {
+            if (nodes.length === 0) return;
+            const firstNode = nodes[0];
+            if (!firstNode || firstNode.parentNode !== sentSpanEl) return;
+
+            const spanInfo = seg.span;
+            const wrapEl = document.createElement("span");
+            wrapEl.className = [
+                "coref-preview-span",
+                `coref-color-${spanInfo.colorIndex}`,
+                spanInfo.role === "mention" ? "is-coref-mention" : "is-coref-antecedent",
+                focusedGroupId !== null && spanInfo.groupId === focusedGroupId
+                    ? "is-coref-focused"
+                    : "",
+                seg.contLeft ? "is-coref-cont-left" : "",
+                seg.contRight ? "is-coref-cont-right" : ""
+            ]
+                .filter(Boolean)
+                .join(" ");
+            wrapEl.dataset.corefGroupId = String(spanInfo.groupId);
+            wrapEl.dataset.corefRole = spanInfo.role;
+            if (seg.showBadge) {
+                wrapEl.dataset.corefBadge = String(spanInfo.groupId);
+            }
+            wrapEl.title = buildCorefTooltip(spanInfo);
+
+            sentSpanEl.insertBefore(wrapEl, firstNode);
+            nodes.forEach((node) => {
+                wrapEl.appendChild(node);
             });
-
-            if (localPos < nodeEnd) {
-                frag.appendChild(
-                    document.createTextNode(textVal.slice(localPos - nodeStart))
-                );
-            }
-
-            if (node.parentNode) {
-                node.parentNode.replaceChild(frag, node);
-            }
         });
     }
 
