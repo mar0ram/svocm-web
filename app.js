@@ -5589,7 +5589,7 @@ if (treeSourceAiBtn) {
   treeSourceAiBtn.addEventListener("click", () => switchTreeAnalysisSource("ai"));
 }
 
-async function runAiCorrection() {
+async function runAiCorrection(triggerOrigin = "chunk") {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
   if (isAiCorrectionBlockedByMode()) return;
 
@@ -5656,8 +5656,8 @@ async function runAiCorrection() {
     currentAiAnalysis = data;
     currentChunkAnalysisSource = "ai";
     currentTreeAnalysisSource = "ai";
-    isChunkAiNoteOpen = false;
-    isTreeAiNoteOpen = false;
+    isChunkAiNoteOpen = triggerOrigin === "chunk";
+    isTreeAiNoteOpen = triggerOrigin === "tree";
     aiCorrectAbortController = null;
     setAiCorrectLoadingVisible(false);
     setAiCorrectControlsDisabled(false);
@@ -5687,10 +5687,10 @@ async function runAiCorrection() {
 }
 
 if (aiCorrectBtn) {
-  aiCorrectBtn.addEventListener("click", () => runAiCorrection());
+  aiCorrectBtn.addEventListener("click", () => runAiCorrection("chunk"));
 }
 if (treeAiCorrectBtn) {
-  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection());
+  treeAiCorrectBtn.addEventListener("click", () => runAiCorrection("tree"));
 }
 
 // 4. 分析リクエストの送信
