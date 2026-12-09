@@ -848,19 +848,35 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
             role === "同格"
         ) {
             const prevChunk = !hasLeadPreconj && firstRoleIdx > 0 ? chunkList[firstRoleIdx - 1] : null;
+            const prevPrevChunk = !hasLeadPreconj && firstRoleIdx > 1 ? chunkList[firstRoleIdx - 2] : null;
+            const prevText = prevChunk ? String(prevChunk.text || "").trim() : "";
+            const prevPrevText = prevPrevChunk ? String(prevPrevChunk.text || "").trim() : "";
             const prevLeadText =
                 prevChunk && (prevChunk.role === "Conj" || prevChunk.role === "M")
-                    ? String(prevChunk.text || "").trim()
+                    ? prevText
                     : "";
             const precededByNotSoMuch =
                 Boolean(prevChunk && prevChunk.role === "Conj") && /^not\s+so\s+much$/i.test(prevLeadText);
             const precededByNotOnly = NOT_ONLY_LEAD_REGEX.test(prevLeadText);
+            const isNegVerbText = (txt) => /(?:^|\s)(?:not|never)$|n['’]t$|^cannot$/i.test(txt);
+            const isSimplePrevMod =
+                Boolean(prevChunk) &&
+                prevChunk.role === "M" &&
+                !prevChunk.clause_type &&
+                (!Array.isArray(prevChunk.sub_chunks) || prevChunk.sub_chunks.length === 0);
+            const precededByNegation =
+                Boolean(prevChunk) &&
+                (
+                    (prevChunk.role === "V" && isNegVerbText(prevText)) ||
+                    ((prevChunk.role === "M" || prevChunk.role === "Conj") && /^(?:not|never)(?:\s|$)/i.test(prevText)) ||
+                    (isSimplePrevMod && Boolean(prevPrevChunk) && prevPrevChunk.role === "V" && isNegVerbText(prevPrevText))
+                );
             const isFlatCorrelativeConj = (chunk) => {
                 if (!chunk || chunk.role !== "Conj") return false;
                 const txt = String(chunk.text || "").trim();
                 if (precededByNotSoMuch && /^as$/i.test(txt)) return true;
-                if (/^but\s+also$/i.test(txt) || /^as\s+well\s+as$/i.test(txt)) return true;
-                if (precededByNotOnly && /^but$/i.test(txt)) return true;
+                if (/^but\s+(?:also|rather|instead)$/i.test(txt) || /^as\s+well\s+as$/i.test(txt)) return true;
+                if ((precededByNotOnly || precededByNegation) && /^but$/i.test(txt)) return true;
                 return false;
             };
             const baseKey = getSpecialRoleKey(chunkList[firstRoleIdx]);
@@ -1157,7 +1173,7 @@ export function buildDisplayChunksHierarchy(rawChunkList, tokens, isTopLevel = f
             .some((c) => {
                 if (c.role !== "Conj") return false;
                 const txt = String(c.text || "").trim();
-                if (/^but\s+also$/i.test(txt) || /^as\s+well\s+as$/i.test(txt)) {
+                if (/^but\s+(?:also|rather|instead)$/i.test(txt) || /^as\s+well\s+as$/i.test(txt)) {
                     return true;
                 }
                 if (
