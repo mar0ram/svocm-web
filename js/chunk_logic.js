@@ -817,7 +817,7 @@ export function getSpecialRoleKey(item) {
     if (disp.includes("真主語")) return "true_S";
     if (disp.includes("形式目的語")) return "formal_O";
     if (disp.includes("真目的語")) return "true_O";
-    return item.role || item.chunkRole || "";
+    return item.chunkRole || item.role || "";
 }
 
 // 同じ役割（S/O/C/M）の並列チャンク列（A, B, and C や both A and B）を1つの「並列句/並列節」チャンクへ入れ子化するヘルパー

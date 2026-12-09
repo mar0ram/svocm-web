@@ -503,8 +503,22 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
 
       let cur = createLeafNode(headTok, inModClause, grayLevel);
 
+      const hasRightCoord =
+        rights.some((r) => r.dep === "cc") &&
+        rights.some((r) => r.dep === "conj");
+      let preconjCount = 0;
+      if (hasRightCoord) {
+        while (preconjCount < lefts.length && lefts[preconjCount].dep === "preconj") {
+          preconjCount++;
+        }
+      }
+      const preconjNodes = [];
+      for (let p = 0; p < preconjCount; p++) {
+        preconjNodes.push(buildDepSubtree(lefts[p], false));
+      }
+
       const leftNodes = [];
-      let li = 0;
+      let li = preconjCount;
       while (li < lefts.length) {
         if (
           lefts[li].dep === "mark" &&
@@ -553,14 +567,55 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       }
 
       for (let i = leftNodes.length - 1; i >= 0; i--) {
-        const isFinalMerge = isTopLevel && i === 0 && rights.length === 0 && localRoots.length === 1;
+        const isFinalMerge =
+          isTopLevel &&
+          i === 0 &&
+          preconjNodes.length === 0 &&
+          rights.length === 0 &&
+          localRoots.length === 1;
         cur = mergeTwoNodes(leftNodes[i], cur, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
       }
 
-      for (let i = 0; i < rights.length; i++) {
-        const rightSub = buildDepSubtree(rights[i], false);
-        const isFinalMerge = isTopLevel && i === rights.length - 1 && localRoots.length === 1;
-        cur = mergeTwoNodes(cur, rightSub, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
+      if (hasRightCoord) {
+        const firstCoordIdx = rights.findIndex((r) => r.dep === "cc" || r.dep === "conj");
+        for (let i = 0; i < firstCoordIdx; i++) {
+          const rightSub = buildDepSubtree(rights[i], false);
+          cur = mergeTwoNodes(cur, rightSub, "句", "Phrase", inModClause, grayLevel);
+        }
+
+        let coordEndIdx = firstCoordIdx;
+        while (
+          coordEndIdx < rights.length &&
+          (rights[coordEndIdx].dep === "cc" || rights[coordEndIdx].dep === "conj")
+        ) {
+          coordEndIdx++;
+        }
+
+        const coordParts = [...preconjNodes, cur];
+        for (let i = firstCoordIdx; i < coordEndIdx; i++) {
+          coordParts.push(buildDepSubtree(rights[i], false));
+        }
+        const isFinalCoordMerge =
+          isTopLevel && coordEndIdx === rights.length && localRoots.length === 1;
+        cur = mergeMultipleNodes(
+          coordParts,
+          isFinalCoordMerge ? displayRole : "句",
+          isFinalCoordMerge ? role : "Phrase",
+          inModClause,
+          grayLevel
+        );
+
+        for (let i = coordEndIdx; i < rights.length; i++) {
+          const rightSub = buildDepSubtree(rights[i], false);
+          const isFinalMerge = isTopLevel && i === rights.length - 1 && localRoots.length === 1;
+          cur = mergeTwoNodes(cur, rightSub, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
+        }
+      } else {
+        for (let i = 0; i < rights.length; i++) {
+          const rightSub = buildDepSubtree(rights[i], false);
+          const isFinalMerge = isTopLevel && i === rights.length - 1 && localRoots.length === 1;
+          cur = mergeTwoNodes(cur, rightSub, isFinalMerge ? displayRole : "句", isFinalMerge ? role : "Phrase", inModClause, grayLevel);
+        }
       }
 
       return cur;
@@ -582,6 +637,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   // 各葉チャンクの頂点ノードを作成
   const leafChunkNodes = groups.map((grp) => {
     const node = buildIntraGroupTree(grp.tokens, grp.displayRole || grp.role, grp.role, grp.inModClause, grp.grayLevel);
+    node.role = grp.role;
     node.chunkRole = grp.role;
     node.clauseType = grp.clauseType || null;
     node.displayRoleLabel = grp.displayRole || grp.role;
@@ -634,21 +690,33 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       const role = nodesList[firstRoleIdx].chunkRole;
       if (coordTargetRoles.includes(role)) {
         const baseKey = getSpecialRoleKey(nodesList[firstRoleIdx]);
+        const firstCoordGroup = nodesList[firstRoleIdx].coordGroup;
+        const isCoordPeer = (candNode) => {
+          if (!candNode) return false;
+          const aHasG = hasCoordGroup(firstCoordGroup);
+          const bHasG = hasCoordGroup(candNode.coordGroup);
+          if (aHasG && bHasG) {
+            return firstCoordGroup === candNode.coordGroup;
+          }
+          if (aHasG !== bHasG) {
+            return false;
+          }
+          return candNode.chunkRole === role && getSpecialRoleKey(candNode) === baseKey;
+        };
+
         let j = firstRoleIdx + 1;
         let hasConj = false;
         while (j < nodesList.length) {
           if (
             nodesList[j].chunkRole === "Conj" &&
             j + 1 < nodesList.length &&
-            nodesList[j + 1].chunkRole === role &&
-            getSpecialRoleKey(nodesList[j + 1]) === baseKey
+            isCoordPeer(nodesList[j + 1])
           ) {
             hasConj = true;
             j += 2;
           } else if (
             !hasConj &&
-            nodesList[j].chunkRole === role &&
-            getSpecialRoleKey(nodesList[j]) === baseKey &&
+            isCoordPeer(nodesList[j]) &&
             hasCommaBetweenTreeNodes(nodesList[j - 1], nodesList[j])
           ) {
             // カンマ区切りの A, B, and C のうち、後ろに Conj + 同ロール が続く場合のみ同一並列グループに含める
@@ -658,14 +726,12 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
               if (
                 nodesList[k].chunkRole === "Conj" &&
                 k + 1 < nodesList.length &&
-                nodesList[k + 1].chunkRole === role &&
-                getSpecialRoleKey(nodesList[k + 1]) === baseKey
+                isCoordPeer(nodesList[k + 1])
               ) {
                 conjAhead = true;
                 break;
               } else if (
-                nodesList[k].chunkRole === role &&
-                getSpecialRoleKey(nodesList[k]) === baseKey &&
+                isCoordPeer(nodesList[k]) &&
                 hasCommaBetweenTreeNodes(nodesList[k - 1], nodesList[k])
               ) {
                 k++;
@@ -690,8 +756,15 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           seq.forEach((n) => {
             if (Array.isArray(n.tokens)) allCombinedTokens.push(...n.tokens);
           });
-          const roleNodes = seq.filter((n) => n.chunkRole === role);
-          const allAreClauses = roleNodes.every((n) => Boolean(n.isClauseContainer));
+          const leadNode = hasLeadPreconj ? nodesList[i] : null;
+          const roleNodes = seq.filter((n) => n.chunkRole !== "Conj" && n !== leadNode);
+          const allAreClauses =
+            roleNodes.length > 0 &&
+            roleNodes.every(
+              (n) =>
+                Boolean(n.isClauseContainer) &&
+                (!n.clauseType || /節|構文/.test(n.clauseType))
+            );
           const isCoordVp = role === "並列述部";
           const isCoordClause = role === "並列節";
           const mergedRoleKey = isCoordVp || isCoordClause ? "VP" : role;
