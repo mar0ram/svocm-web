@@ -197,6 +197,7 @@ export function hasRelativeModifierSubChunk(chunk) {
 const RELATIVE_WORD_REGEX = /^(who|whom|whose|which|that|where|when|why|what|whatever|whoever|whomever|whichever|wherever|whenever|however)$/i;
 const CLEFT_RELATIVE_PRONOUN_REGEX = /^(who|whom|whose|which)$/i;
 const PREP_RELATIVE_REGEX = /^(in|on|at|to|for|from|with|by|of|about|through|under|over|between|among|into|onto|upon|within|without|during|after|before|against|toward|towards)\s+(which|whom|whose)$/i;
+const WHOSE_RELATIVE_PHRASE_REGEX = /^(?:(?:in|on|at|to|for|from|with|by|of|about|through|under|over|between|among|into|onto|upon|within|without|during|after|before|against|toward|towards)\s+)?whose\s+/i;
 const PARTITIVE_RELATIVE_REGEX = /\bof\s+(which|whom|whose)\b/i;
 const QUASI_RELATIVE_REGEX = /^(as|than|but)$/i;
 const FREE_REL_REGEX = /^(what|whatever|whoever|whomever|whichever|wherever|whenever|however)$/i;
@@ -480,6 +481,7 @@ function isRelativeChunkText(
         return true;
     }
     if (PREP_RELATIVE_REGEX.test(clean)) return true;
+    if (isInsideRelClause && idx === 0 && WHOSE_RELATIVE_PHRASE_REGEX.test(clean)) return true;
     if (isInsideRelClause && PARTITIVE_RELATIVE_REGEX.test(clean)) return true;
     if (
         isInsideRelClause &&
@@ -1399,10 +1401,12 @@ export function buildDisplayChunksHierarchy(rawChunkList, tokens, isTopLevel = f
             }
 
             const allVpSlice = collapsedList.slice(vpSpanStart);
+            const isBareCoordVerbs =
+                onlyVerbsAndConjBetween && lastVIdx === collapsedList.length - 1;
             const coordVpChunk = {
                 text: joinChunkSpanText(allVpSlice, tokens),
                 role: "V",
-                clause_type: "並列動詞句",
+                clause_type: isBareCoordVerbs ? "並列動詞" : "並列動詞句",
                 start: allVpSlice[0].start,
                 end: allVpSlice[allVpSlice.length - 1].end,
                 sub_chunks: vpGroupItems
