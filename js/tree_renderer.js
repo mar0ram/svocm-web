@@ -196,6 +196,12 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         if (ci.bracketDepth > maxChildDepth) maxChildDepth = ci.bracketDepth;
       });
 
+      const hasClauseOrVerbChild = ch.sub_chunks.some(
+        (sub) =>
+          ["V", "動名詞", "分詞", "並列述部", "並列節"].includes(sub.role) ||
+          isToInfinitiveRole(sub.role) ||
+          Boolean(sub.clause_type && /節|構文/.test(sub.clause_type))
+      );
       const shouldDrawBracket =
         isCoordContainer ||
         Boolean(ch.clause_type) ||
@@ -213,7 +219,9 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
               ? ch.displayRoleLabel
               : (isCoordContainer
                 ? (ch.clause_type || ch.role)
-                : (ch.clause_type ? `${ch.role} (${ch.clause_type})` : `${ch.role} (節)`)));
+                : (ch.clause_type
+                  ? `${ch.role} (${ch.clause_type})`
+                  : (hasClauseOrVerbChild ? `${ch.role} (節)` : ch.role))));
         clauseBrackets.push({
           role: ch.role,
           isAppos,
@@ -1388,9 +1396,54 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       )
     ) {
       const collapsedChildren = collapseCoordinatedArgRuns(childNodes, item.inModClause, item.grayLevel);
-      combined = collapsedChildren[0];
-      for (let i = 1; i < collapsedChildren.length; i++) {
-        combined = mergeTwoNodes(combined, collapsedChildren[i], item.role, item.role, item.inModClause, item.grayLevel);
+      const containerTokenIds = new Set();
+      collapsedChildren.forEach((n) => {
+        if (Array.isArray(n.tokens)) {
+          n.tokens.forEach((t) => containerTokenIds.add(t.id));
+        }
+      });
+      const hasExternalHead = (n) =>
+        Array.isArray(n.tokens) &&
+        n.tokens.some((t) => t.head_id === t.id || !containerTokenIds.has(t.head_id));
+
+      let headIdx = -1;
+      if (item.role !== "M") {
+        headIdx = collapsedChildren.findIndex(
+          (n) => n.chunkRole === item.role && hasExternalHead(n)
+        );
+        if (headIdx === -1) {
+          headIdx = collapsedChildren.findIndex((n) => n.chunkRole === item.role);
+        }
+      }
+      if (headIdx === -1) {
+        headIdx = collapsedChildren.findIndex((n) => hasExternalHead(n));
+      }
+      if (headIdx === -1) {
+        headIdx = 0;
+      }
+
+      combined = collapsedChildren[headIdx];
+      for (let i = headIdx - 1; i >= 0; i--) {
+        const isFinal = i === 0 && headIdx === collapsedChildren.length - 1;
+        combined = mergeTwoNodes(
+          collapsedChildren[i],
+          combined,
+          isFinal ? item.role : "句",
+          isFinal ? item.role : "Phrase",
+          item.inModClause,
+          item.grayLevel
+        );
+      }
+      for (let i = headIdx + 1; i < collapsedChildren.length; i++) {
+        const isFinal = i === collapsedChildren.length - 1;
+        combined = mergeTwoNodes(
+          combined,
+          collapsedChildren[i],
+          isFinal ? item.role : "句",
+          isFinal ? item.role : "Phrase",
+          item.inModClause,
+          item.grayLevel
+        );
       }
     } else {
       combined = buildClauseTreeFromNodes(childNodes, false, item.inModClause, item.grayLevel);
