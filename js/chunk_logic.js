@@ -880,6 +880,26 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                 return false;
             };
             const baseKey = getSpecialRoleKey(chunkList[firstRoleIdx]);
+            const firstCoordGroup = chunkList[firstRoleIdx].coord_group;
+            const isCoordPeer = (candChunk) => {
+                if (!candChunk) return false;
+                const aHasG = hasCoordGroup(firstCoordGroup);
+                const bHasG = hasCoordGroup(candChunk.coord_group);
+                if (aHasG && bHasG) {
+                    if (firstCoordGroup !== candChunk.coord_group) return false;
+                    return (
+                        getSpecialRoleKey(candChunk) === baseKey ||
+                        (
+                            (role === "C" || role === "C / M") &&
+                            (candChunk.role === "C" || candChunk.role === "C / M")
+                        )
+                    );
+                }
+                if (aHasG !== bHasG) {
+                    return false;
+                }
+                return candChunk.role === role && getSpecialRoleKey(candChunk) === baseKey;
+            };
             let j = firstRoleIdx + 1;
             let hasConj = false;
 
@@ -890,15 +910,13 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                 if (
                     chunkList[j].role === "Conj" &&
                     j + 1 < chunkList.length &&
-                    chunkList[j + 1].role === role &&
-                    getSpecialRoleKey(chunkList[j + 1]) === baseKey
+                    isCoordPeer(chunkList[j + 1])
                 ) {
                     hasConj = true;
                     j += 2;
                 } else if (
                     !hasConj &&
-                    chunkList[j].role === role &&
-                    getSpecialRoleKey(chunkList[j]) === baseKey &&
+                    isCoordPeer(chunkList[j]) &&
                     hasCommaBetweenChunks(chunkList[j - 1], chunkList[j], tokens)
                 ) {
                     let k = j + 1;
@@ -910,14 +928,12 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                         if (
                             chunkList[k].role === "Conj" &&
                             k + 1 < chunkList.length &&
-                            chunkList[k + 1].role === role &&
-                            getSpecialRoleKey(chunkList[k + 1]) === baseKey
+                            isCoordPeer(chunkList[k + 1])
                         ) {
                             conjAhead = true;
                             break;
                         } else if (
-                            chunkList[k].role === role &&
-                            getSpecialRoleKey(chunkList[k]) === baseKey &&
+                            isCoordPeer(chunkList[k]) &&
                             hasCommaBetweenChunks(chunkList[k - 1], chunkList[k], tokens)
                         ) {
                             k++;
@@ -949,7 +965,7 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                     continue;
                 }
                 const seq = chunkList.slice(startSliceIdx, j);
-                const roleItems = seq.filter((c) => c.role === role);
+                const roleItems = seq.filter((c) => c.role !== "Conj");
                 const firstClauseType = chunkList[firstRoleIdx].clause_type;
                 const allSameClauseType =
                     firstClauseType && roleItems.every((c) => c.clause_type === firstClauseType);
