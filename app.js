@@ -3492,6 +3492,8 @@ function applyCrossHighlight(ids, options = {}) {
       if (kind === "nested") {
         if (isSameIdList(elIds, normalized)) {
           el.classList.add("is-hl-active");
+        } else if (isIdSubset(elIds, targetSet)) {
+          el.classList.add("is-hl-related");
         } else {
           const subCollapse = el.querySelector(":scope > .sub-chunks-collapse");
           if (subCollapse && !subCollapse.classList.contains("is-open")) {
@@ -3501,6 +3503,8 @@ function applyCrossHighlight(ids, options = {}) {
       } else if (kind === "group") {
         if (isSameIdList(elIds, normalized)) {
           el.classList.add("is-hl-active");
+        } else if (isIdSubset(elIds, targetSet)) {
+          el.classList.add("is-hl-related");
         }
       } else {
         if (isSameIdList(elIds, normalized) || isIdSubset(elIds, targetSet)) {

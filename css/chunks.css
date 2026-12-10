@@ -540,17 +540,20 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     opacity: 0;
-    width: 100%;
+    width: calc(100% + 10px);
     min-width: 0;
+    margin: 0 -5px 0;
     pointer-events: none;
     transition:
         grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-        opacity 0.22s ease;
+        opacity 0.22s ease,
+        margin-bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .sub-chunks-collapse.is-open {
     grid-template-rows: 1fr;
     opacity: 1;
+    margin-bottom: -5px;
     pointer-events: auto;
 }
 
@@ -568,7 +571,7 @@
     gap: 8px;
     width: 100%;
     min-width: 0;
-    padding: 8px 0 0;
+    padding: 8px 5px 5px;
     margin-left: 0;
     background: transparent;
     border-radius: 0;
@@ -813,28 +816,28 @@
 }
 
 .coord-border-1 {
-    --coord-color: #0891b2;
-    --coord-tint: rgba(6, 182, 212, 0.14);
+    --coord-color: #0d9488;
+    --coord-tint: rgba(13, 148, 136, 0.14);
 }
 
 .coord-border-2 {
     --coord-color: #db2777;
-    --coord-tint: rgba(236, 72, 153, 0.13);
+    --coord-tint: rgba(219, 39, 119, 0.13);
 }
 
 .coord-border-3 {
-    --coord-color: #4f46e5;
-    --coord-tint: rgba(99, 102, 241, 0.13);
+    --coord-color: #0891b2;
+    --coord-tint: rgba(8, 145, 178, 0.14);
 }
 
 .coord-border-4 {
-    --coord-color: #ea580c;
-    --coord-tint: rgba(249, 115, 22, 0.13);
+    --coord-color: #8d9414;
+    --coord-tint: rgba(141, 148, 20, 0.15);
 }
 
 .coord-border-5 {
-    --coord-color: #65a30d;
-    --coord-tint: rgba(101, 163, 13, 0.14);
+    --coord-color: #ec5b7a;
+    --coord-tint: rgba(236, 91, 122, 0.14);
 }
 
 /* 同格グループ (appos_group) 用の底辺カラーライン＋底辺ティント */
@@ -905,9 +908,9 @@
 }
 
 .sub-chunks-container .coord-border-1 {
-    --coord-nested-color: #93b8c2;
-    --coord-nested-badge: #638a94;
-    --coord-tint: rgba(147, 184, 194, 0.1);
+    --coord-nested-color: #8ab8b3;
+    --coord-nested-badge: #548781;
+    --coord-tint: rgba(138, 184, 179, 0.1);
 }
 
 .sub-chunks-container .coord-border-2 {
@@ -917,21 +920,21 @@
 }
 
 .sub-chunks-container .coord-border-3 {
-    --coord-nested-color: #a9add1;
-    --coord-nested-badge: #767ba3;
-    --coord-tint: rgba(169, 173, 209, 0.1);
+    --coord-nested-color: #93b8c2;
+    --coord-nested-badge: #638a94;
+    --coord-tint: rgba(147, 184, 194, 0.1);
 }
 
 .sub-chunks-container .coord-border-4 {
-    --coord-nested-color: #d2ae96;
-    --coord-nested-badge: #a4795c;
-    --coord-tint: rgba(210, 174, 150, 0.1);
+    --coord-nested-color: #bcb982;
+    --coord-nested-badge: #88864f;
+    --coord-tint: rgba(188, 185, 130, 0.11);
 }
 
 .sub-chunks-container .coord-border-5 {
-    --coord-nested-color: #aec093;
-    --coord-nested-badge: #7b8e5e;
-    --coord-tint: rgba(174, 192, 147, 0.1);
+    --coord-nested-color: #d3a3ad;
+    --coord-nested-badge: #a66c79;
+    --coord-tint: rgba(211, 163, 173, 0.1);
 }
 
 .sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border:not(.coord-conj-link) {

@@ -781,8 +781,8 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 .translation-sub-chunks .coord-border-1 {
-    --coord-nested-color: #93b8c2;
-    --coord-tint: rgba(147, 184, 194, 0.1);
+    --coord-nested-color: #8ab8b3;
+    --coord-tint: rgba(138, 184, 179, 0.1);
 }
 
 .translation-sub-chunks .coord-border-2 {
@@ -791,18 +791,18 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 .translation-sub-chunks .coord-border-3 {
-    --coord-nested-color: #a9add1;
-    --coord-tint: rgba(169, 173, 209, 0.1);
+    --coord-nested-color: #93b8c2;
+    --coord-tint: rgba(147, 184, 194, 0.1);
 }
 
 .translation-sub-chunks .coord-border-4 {
-    --coord-nested-color: #d2ae96;
-    --coord-tint: rgba(210, 174, 150, 0.1);
+    --coord-nested-color: #bcb982;
+    --coord-tint: rgba(188, 185, 130, 0.11);
 }
 
 .translation-sub-chunks .coord-border-5 {
-    --coord-nested-color: #aec093;
-    --coord-tint: rgba(174, 192, 147, 0.1);
+    --coord-nested-color: #d3a3ad;
+    --coord-tint: rgba(211, 163, 173, 0.1);
 }
 
 .translation-sub-chunks :is(.translation-chunk-item, .translation-chunk-group).coord-border {
@@ -1327,6 +1327,11 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 .tree-hl-bracket.is-hl-related .tree-bracket-path {
     stroke: #f59e0b;
     stroke-width: 3.2;
+}
+
+.tree-hl-bracket.is-hl-related .tree-bracket-badge {
+    stroke: #d97706;
+    stroke-width: 1.6;
 }
 
 .tree-hl-edge.is-hl-active {
