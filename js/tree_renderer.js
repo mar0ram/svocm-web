@@ -99,10 +99,10 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   // 等位接続グループ (coord_group) 用の明るめで見やすい枠線カラーパレット（背景色は変えず枠線のみ強調）
   const coordBorderStrokes = [
     "#0d9488", // Group 1: ティール（青緑）
-    "#db2777", // Group 2: ローズピンク
+    "#7e9614", // Group 2: ライムオリーブ
     "#0891b2", // Group 3: ターコイズシアン
-    "#8d9414", // Group 4: オリーブイエロー
-    "#ec5b7a"  // Group 5: コーラルピンク
+    "#589618", // Group 4: フレッシュライム
+    "#2d749c"  // Group 5: スティールシアン
   ];
 
   function getCoordBorderStroke(coordGroup) {

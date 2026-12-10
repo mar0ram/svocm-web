@@ -821,8 +821,8 @@
 }
 
 .coord-border-2 {
-    --coord-color: #db2777;
-    --coord-tint: rgba(219, 39, 119, 0.13);
+    --coord-color: #7e9614;
+    --coord-tint: rgba(126, 150, 20, 0.15);
 }
 
 .coord-border-3 {
@@ -831,13 +831,13 @@
 }
 
 .coord-border-4 {
-    --coord-color: #8d9414;
-    --coord-tint: rgba(141, 148, 20, 0.15);
+    --coord-color: #589618;
+    --coord-tint: rgba(88, 150, 24, 0.14);
 }
 
 .coord-border-5 {
-    --coord-color: #ec5b7a;
-    --coord-tint: rgba(236, 91, 122, 0.14);
+    --coord-color: #2d749c;
+    --coord-tint: rgba(45, 116, 156, 0.14);
 }
 
 /* 同格グループ (appos_group) 用の底辺カラーライン＋底辺ティント */
@@ -914,9 +914,9 @@
 }
 
 .sub-chunks-container .coord-border-2 {
-    --coord-nested-color: #cba3b5;
-    --coord-nested-badge: #9e6f84;
-    --coord-tint: rgba(203, 163, 181, 0.1);
+    --coord-nested-color: #b2bc80;
+    --coord-nested-badge: #7c8748;
+    --coord-tint: rgba(178, 188, 128, 0.11);
 }
 
 .sub-chunks-container .coord-border-3 {
@@ -926,15 +926,15 @@
 }
 
 .sub-chunks-container .coord-border-4 {
-    --coord-nested-color: #bcb982;
-    --coord-nested-badge: #88864f;
-    --coord-tint: rgba(188, 185, 130, 0.11);
+    --coord-nested-color: #a3be85;
+    --coord-nested-badge: #6d8a4d;
+    --coord-tint: rgba(163, 190, 133, 0.11);
 }
 
 .sub-chunks-container .coord-border-5 {
-    --coord-nested-color: #d3a3ad;
-    --coord-nested-badge: #a66c79;
-    --coord-tint: rgba(211, 163, 173, 0.1);
+    --coord-nested-color: #8eb0c4;
+    --coord-nested-badge: #5b7e94;
+    --coord-tint: rgba(142, 176, 196, 0.1);
 }
 
 .sub-chunks-container :is(.inline-chunk-item, .mod-clause-group, .coord-block-group).coord-border:not(.coord-conj-link) {

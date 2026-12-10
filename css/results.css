@@ -786,8 +786,8 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 .translation-sub-chunks .coord-border-2 {
-    --coord-nested-color: #cba3b5;
-    --coord-tint: rgba(203, 163, 181, 0.1);
+    --coord-nested-color: #b2bc80;
+    --coord-tint: rgba(178, 188, 128, 0.11);
 }
 
 .translation-sub-chunks .coord-border-3 {
@@ -796,13 +796,13 @@ details.collapsible-card.is-open > .collapsible-body .collapsible-content {
 }
 
 .translation-sub-chunks .coord-border-4 {
-    --coord-nested-color: #bcb982;
-    --coord-tint: rgba(188, 185, 130, 0.11);
+    --coord-nested-color: #a3be85;
+    --coord-tint: rgba(163, 190, 133, 0.11);
 }
 
 .translation-sub-chunks .coord-border-5 {
-    --coord-nested-color: #d3a3ad;
-    --coord-tint: rgba(211, 163, 173, 0.1);
+    --coord-nested-color: #8eb0c4;
+    --coord-tint: rgba(142, 176, 196, 0.1);
 }
 
 .translation-sub-chunks :is(.translation-chunk-item, .translation-chunk-group).coord-border {
