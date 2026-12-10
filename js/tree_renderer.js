@@ -852,10 +852,21 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         ? nodesList[i].tokens.map((t) => t.text).join(" ")
         : (nodesList[i].label || "");
 
+      const isNotContrastLead =
+        nodesList[i].chunkRole === "M" &&
+        !NOT_ONLY_LEAD_REGEX.test(String(leadText).trim()) &&
+        Array.isArray(nodesList[i].tokens) &&
+        nodesList[i].tokens.length > 0 &&
+        /^not$/i.test(String(nodesList[i].tokens[0].text || "").trim()) &&
+        nodesList[i].tokens
+          .slice(1)
+          .every((t) => t.pos === "ADV" || t.dep === "advmod");
+
       if (
         (
           (nodesList[i].chunkRole === "Conj" && CORRELATIVE_LEAD_REGEX.test(String(leadText).trim())) ||
-          (nodesList[i].chunkRole === "M" && NOT_ONLY_LEAD_REGEX.test(String(leadText).trim()))
+          (nodesList[i].chunkRole === "M" && NOT_ONLY_LEAD_REGEX.test(String(leadText).trim())) ||
+          isNotContrastLead
         ) &&
         i + 1 < nodesList.length &&
         coordTargetRoles.includes(nodesList[i + 1].chunkRole)
@@ -926,8 +937,18 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           }
         }
 
+        const hasContrastConjInSeq =
+          !isNotContrastLead ||
+          nodesList.slice(firstRoleIdx, j).some((n) => {
+            if (n.chunkRole !== "Conj") return false;
+            const cTxt = n.tokens
+              ? n.tokens.map((t) => t.text).join(" ").trim()
+              : String(n.label || "").trim();
+            return /^(?:but(?:\s+(?:also|rather|instead))?|rather\s+than)$/i.test(cTxt);
+          });
+
         const startSliceIdx = hasLeadPreconj ? i : firstRoleIdx;
-        if (hasConj && j - firstRoleIdx >= 3) {
+        if (hasConj && j - firstRoleIdx >= 3 && hasContrastConjInSeq) {
           const seq = nodesList.slice(startSliceIdx, j);
           const allCombinedTokens = [];
           seq.forEach((n) => {
