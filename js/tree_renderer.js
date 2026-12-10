@@ -158,7 +158,24 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
   const groups = [];
   const clauseBrackets = [];
 
-  function registerChunkHierarchy(ch, inModClause = false, isAntecedent = false, currentGrayLevel = 0, isTopLevel = false) {
+  function isPlainSameRoleInnerHead(sub, parentCh, parentIsRelMod) {
+    if (!sub || !parentCh || parentIsRelMod) return false;
+    if (isCoordContainerRole(parentCh.role) || Boolean(parentCh.clause_type)) return false;
+    if (!Array.isArray(sub.sub_chunks) || sub.sub_chunks.length === 0) return false;
+    if (sub.role !== parentCh.role) return false;
+    if (sub.clause_type || sub.displayRoleLabel || sub.appos_link || sub.appos_target) return false;
+    if (hasCoordGroup(sub.coord_group)) return false;
+    return parentCh.sub_chunks.length >= 2;
+  }
+
+  function registerChunkHierarchy(
+    ch,
+    inModClause = false,
+    isAntecedent = false,
+    currentGrayLevel = 0,
+    isTopLevel = false,
+    suppressPlainBracket = false
+  ) {
     const isMod = ch.role === "M" || ch.role === "関係詞" || ch.role === "間接疑問";
     const isAppos = isAppositiveChunk(ch);
     const isCoordContainer = isCoordContainerRole(ch.role);
@@ -167,6 +184,9 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     if (Array.isArray(ch.sub_chunks) && ch.sub_chunks.length > 0) {
       const isAdnominal = hasAdnominalModifierSubChunk(ch);
       const isRelMod = hasRelativeModifierSubChunk(ch);
+      const isPremodWrappedHeadContainer = ch.sub_chunks.some((sub) =>
+        isPlainSameRoleInnerHead(sub, ch, isRelMod)
+      );
       const myGrayLevel = currentGrayLevel;
       const innerForceGray = isCoordContainer ? inModClause : (nextInMod || Boolean(ch.clause_type));
       const childCoordGrayMap = computeCoordGroupGrayMap(ch.sub_chunks, myGrayLevel);
@@ -175,6 +195,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         const subIsMod = sub.role === "M" || sub.role === "関係詞" || sub.role === "間接疑問";
         const subIsHeadNominal = isAdnominal && isAdnominalHeadSubChunk(sub, ch);
         const subIsAnt = isRelMod && subIsHeadNominal;
+        const subSuppressPlainBracket = isPlainSameRoleInnerHead(sub, ch, isRelMod);
         const hasGrandChildren = Array.isArray(sub.sub_chunks) && sub.sub_chunks.length > 0;
         const hasSubCoordLv =
           hasCoordGroup(sub.coord_group) &&
@@ -185,7 +206,14 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
             ? (hasAdnominalModifierSubChunk(sub) ? myGrayLevel : getChunkGrayLevel(sub))
             : myGrayLevel);
         const childInMod = subIsHeadNominal ? nextInMod : (innerForceGray || subIsMod);
-        return registerChunkHierarchy(sub, childInMod, subIsAnt, childGrayLevel, false);
+        return registerChunkHierarchy(
+          sub,
+          childInMod,
+          subIsAnt,
+          childGrayLevel,
+          false,
+          subSuppressPlainBracket
+        );
       }).filter(Boolean);
       if (childItems.length === 0) return null;
 
@@ -208,20 +236,23 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         Boolean(ch.displayRoleLabel) ||
         Boolean(ch.appos_link) ||
         Boolean(ch.appos_target) ||
-        maxChildDepth === 0;
+        isAntecedent ||
+        (!suppressPlainBracket && (maxChildDepth === 0 || isPremodWrappedHeadContainer));
       let myDepth = maxChildDepth;
       if (shouldDrawBracket) {
         myDepth = maxChildDepth + 1;
         const bLabel =
           isAppos || ch.appos_target || ch.appos_link
             ? getChunkDisplayRoleText(ch, true)
-            : (ch.displayRoleLabel
-              ? ch.displayRoleLabel
-              : (isCoordContainer
-                ? (ch.clause_type || ch.role)
-                : (ch.clause_type
-                  ? `${ch.role} (${ch.clause_type})`
-                  : (hasClauseOrVerbChild ? `${ch.role} (節)` : ch.role))));
+            : (isAntecedent
+              ? (isTopLevel ? "先行詞" : `${ch.role} (先行詞)`)
+              : (ch.displayRoleLabel
+                ? ch.displayRoleLabel
+                : (isCoordContainer
+                  ? (ch.clause_type || ch.role)
+                  : (ch.clause_type
+                    ? `${ch.role} (${ch.clause_type})`
+                    : (hasClauseOrVerbChild ? `${ch.role} (節)` : ch.role)))));
         clauseBrackets.push({
           role: ch.role,
           isAppos,
@@ -239,6 +270,8 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         isContainer: true,
         role: ch.role,
         isAppos,
+        isAntecedent: Boolean(isAntecedent),
+        isInnerHead: Boolean(suppressPlainBracket),
         displayRoleLabel: ch.displayRoleLabel || null,
         apposLink: ch.appos_link || null,
         apposTarget: ch.appos_target || null,
@@ -1826,7 +1859,53 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
       }
 
       if (!usedXBarBuild) {
-        const childNodes = item.children.map((ci) => buildNodeFromHierarchyItem(ci));
+        const expandLeftPremodIfNeeded = (ci, idx) => {
+          if (idx >= rawHeadIdx || ci.isContainer || ci.role !== "M") {
+            return [buildNodeFromHierarchyItem(ci)];
+          }
+          const grp = groups[ci.groupIdx];
+          if (!grp || grp.clauseType || !Array.isArray(grp.tokens) || grp.tokens.length < 2) {
+            return [buildNodeFromHierarchyItem(ci)];
+          }
+          const { localChildren, localRoots } = buildLocalDepGraph(grp.tokens);
+          if (localRoots.length < 2) {
+            return [buildNodeFromHierarchyItem(ci)];
+          }
+          const allAttachRightInContainer = localRoots.every(
+            (r) => containerTokenIds.has(r.head_id) && r.head_id > r.id
+          );
+          if (!allAttachRightInContainer) {
+            return [buildNodeFromHierarchyItem(ci)];
+          }
+          return localRoots.map((r) => {
+            const subNode = buildLocalDepSubtree(
+              r,
+              localChildren,
+              false,
+              false,
+              grp.displayRole || grp.role,
+              grp.role,
+              grp.inModClause,
+              grp.grayLevel
+            );
+            const subIdSet = new Set(subNode.tokenIds || [r.id]);
+            subNode.chunkRole = grp.role;
+            subNode.role = grp.role;
+            subNode.displayRoleLabel = grp.displayRole || grp.role;
+            subNode.tokens = grp.tokens.filter((t) => subIdSet.has(t.id));
+            subNode.inModClause = grp.inModClause;
+            subNode.grayLevel = grp.grayLevel;
+            subNode.coordGroup = grp.coordGroup || null;
+            subNode.apposGroup = grp.apposGroup || null;
+            subNode.isAppos = Boolean(grp.isAppos);
+            return subNode;
+          });
+        };
+
+        const childNodes = [];
+        item.children.forEach((ci, idx) => {
+          childNodes.push(...expandLeftPremodIfNeeded(ci, idx));
+        });
         const collapsedChildren = collapseCoordinatedArgRuns(
           childNodes,
           item.inModClause,
@@ -1888,8 +1967,9 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
       });
     }
-    const nodeLabel =
-      item.isAppos || item.apposTarget || item.apposLink
+    const nodeLabel = item.isInnerHead
+      ? "句"
+      : (item.isAppos || item.apposTarget || item.apposLink
         ? getChunkDisplayRoleText(
           {
             role: item.role,
@@ -1900,13 +1980,15 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
           },
           true
         )
-        : (item.displayRoleLabel
-          ? item.displayRoleLabel
-          : (isCoordContainerRole(item.role)
-            ? (item.clauseType || item.role)
-            : (item.clauseType ? `${item.role} (${item.clauseType})` : item.role)));
+        : (item.isAntecedent
+          ? `${item.role} (先行詞)`
+          : (item.displayRoleLabel
+            ? item.displayRoleLabel
+            : (isCoordContainerRole(item.role)
+              ? (item.clauseType || item.role)
+              : (item.clauseType ? `${item.role} (${item.clauseType})` : item.role)))));
     combined.label = formatRoleDisplayName(nodeLabel);
-    combined.role = item.role;
+    combined.role = item.isInnerHead ? "Phrase" : item.role;
     combined.chunkRole = item.role;
     combined.clauseType = item.clauseType || null;
     combined.displayRoleLabel = item.displayRoleLabel || nodeLabel;
