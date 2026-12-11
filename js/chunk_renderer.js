@@ -125,7 +125,7 @@ function matchesLeadingCorrelative(text, midTexts) {
 }
 
 // 同一階層内の等位接続グループ (coord_group) を結ぶ接続詞・接続表現を汎用的に紐付けるヘルパー
-function computeCoordConjLinks(chunkList, parentHint = null) {
+export function computeCoordConjLinks(chunkList, parentHint = null) {
     const linkMap = new Map();
     const childHints = new Map();
     if (!Array.isArray(chunkList) || chunkList.length === 0) {
