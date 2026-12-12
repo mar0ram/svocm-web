@@ -33,7 +33,7 @@ function getChunkBorderClasses(coordGroup = null, apposGroup = null, isCoordConj
 const COORD_CONNECTOR_ROLES = new Set(["Conj", "M", "前置詞"]);
 
 const MID_COORD_CONNECTOR_RE =
-    /^(and|or|but|nor|yet|&|\/|but\s+(?:also|rather|not|still|even|then)|and\s+(?:also|not|yet|still|then|even)|or\s+(?:else|rather|not|even)|as\s+well\s+as|as\s+well|rather\s+than|more\s+than|other\s+than|instead\s+of|not\s+to\s+mention|let\s+alone|plus|versus|vs\.?)$/;
+    /^(and|or|but|nor|yet|&|\/|but\s+(?:also|rather|not|still|even|then)|and\s+(?:also|not|yet|still|then|even)|or\s+(?:else|rather|not|even)|as\s+well\s+as|as\s+well|rather\s+than|more\s+than|other\s+than|instead\s+of|not\s+to\s+mention|let\s+alone|much\s+less|still\s+less|plus|versus|vs\.?)$/;
 
 const CONTEXT_MID_COORD_CONNECTOR_RE = /^(as|than|not|for|so)$/;
 
