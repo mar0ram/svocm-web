@@ -330,15 +330,48 @@ function isIndirectQuestionWhatChunk(chunk, tokens, isInsideRelClause, isQuestio
         }
     }
 
+    for (let step = 0; step < 3; step++) {
+        if (
+            spanHead.id !== whatTok.id &&
+            spanHead.dep === "xcomp" &&
+            spanHead.head_id > whatTok.id &&
+            spanHead.head_id < spanHead.id
+        ) {
+            const parentV = tokenById[spanHead.head_id];
+            if (parentV && (parentV.pos === "VERB" || parentV.pos === "AUX")) {
+                spanHead = parentV;
+                continue;
+            }
+        }
+        break;
+    }
+
     const spanChildren = childrenByHead[spanHead.id] || [];
+    const toChild =
+        spanHead.id !== whatTok.id
+            ? spanChildren.find(
+                (c) =>
+                    (c.dep === "aux" || c.dep === "mark") &&
+                    String(c.lemma || "").toLowerCase() === "to" &&
+                    c.id > whatTok.id &&
+                    c.id < spanHead.id
+            )
+            : null;
     const isWhToInf =
-        spanHead.id !== whatTok.id &&
-        spanChildren.some(
-            (c) =>
-                (c.dep === "aux" || c.dep === "mark") &&
-                String(c.lemma || "").toLowerCase() === "to" &&
-                c.id > whatTok.id &&
-                c.id < spanHead.id
+        Boolean(toChild) &&
+        !tokens.some(
+            (t) =>
+                t.id > whatTok.id &&
+                t.id < toChild.id &&
+                t.pos !== "PUNCT" &&
+                (
+                    ((t.pos === "VERB" || t.pos === "AUX") &&
+                        t.dep !== "amod" &&
+                        t.dep !== "compound") ||
+                    t.dep === "nsubj" ||
+                    t.dep === "nsubjpass" ||
+                    t.dep === "expl"
+                )
         );
     if (isWhToInf) return true;
 
@@ -745,7 +778,7 @@ export function getChunkDisplayRoleText(chunk, includeClauseType = true) {
         const clauseTypeStr = formatRoleDisplayName(chunk.clause_type);
         const baseLabel =
             String(chunk.clause_type).startsWith(String(chunk.role)) ||
-            clauseTypeStr.startsWith(displayRole)
+                clauseTypeStr.startsWith(displayRole)
                 ? `${clauseTypeStr}`
                 : `${displayRole} (${clauseTypeStr})`;
         if (chunk.appos_link && !baseLabel.includes("同格")) {
@@ -990,7 +1023,7 @@ function collapseCoordinatedArgChunks(chunkList, tokens, isTopLevel = false) {
                 const firstApposGroup = chunkList[firstRoleIdx].appos_group;
                 const sharedApposGroup =
                     hasApposGroup(firstApposGroup) &&
-                    roleItems.every((c) => c.appos_group === firstApposGroup)
+                        roleItems.every((c) => c.appos_group === firstApposGroup)
                         ? firstApposGroup
                         : null;
                 const firstApposLink = chunkList[firstRoleIdx].appos_link || null;
