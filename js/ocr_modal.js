@@ -76,6 +76,7 @@ export function initOcrModal({
     const openBtn = document.getElementById("ocr-open-btn");
     const fileInput = document.getElementById("ocr-file-input");
     const modal = document.getElementById("ocr-modal");
+    const modelBadgeEl = document.getElementById("ocr-model-badge");
     const closeBtn = document.getElementById("ocr-close-btn");
     const errorBox = document.getElementById("ocr-error");
 
@@ -102,7 +103,9 @@ export function initOcrModal({
     const analyzeBtn = document.getElementById("ocr-analyze-btn");
 
     if (!openBtn || !fileInput || !modal || !canvas) {
-        return;
+        return {
+            setConfiguredModel: () => {}
+        };
     }
 
     const ctx = canvas.getContext("2d");
@@ -116,6 +119,25 @@ export function initOcrModal({
     let activeAbortController = null;
     let extractedSentences = [];
     let selectedIndices = new Set();
+    let configuredModel = "";
+    let lastUsedModel = "";
+
+    function syncModelBadge() {
+        if (!modelBadgeEl) return;
+        const modelName = (lastUsedModel || configuredModel || "").trim();
+        if (modelName) {
+            modelBadgeEl.textContent = modelName;
+            modelBadgeEl.classList.remove("hidden");
+        } else {
+            modelBadgeEl.textContent = "";
+            modelBadgeEl.classList.add("hidden");
+        }
+    }
+
+    function setConfiguredModel(modelName) {
+        configuredModel = typeof modelName === "string" ? modelName.trim() : "";
+        syncModelBadge();
+    }
 
     function showError(msg) {
         if (!errorBox) return;
@@ -504,6 +526,8 @@ export function initOcrModal({
     async function handleFileSelected(file) {
         if (!file) return;
         clearError();
+        lastUsedModel = "";
+        syncModelBadge();
 
         try {
             const img = await loadImageFromFile(file);
@@ -571,6 +595,12 @@ export function initOcrModal({
             }
 
             if (onServerOnline) onServerOnline();
+
+            const usedModel = typeof data.model === "string" ? data.model.trim() : "";
+            if (usedModel) {
+                lastUsedModel = usedModel;
+            }
+            syncModelBadge();
 
             extractedSentences = Array.isArray(data.sentences) ? data.sentences : [];
             selectedIndices = new Set();
@@ -743,4 +773,10 @@ export function initOcrModal({
         });
         canvasResizeObserver.observe(canvasWrap);
     }
+
+    syncModelBadge();
+
+    return {
+        setConfiguredModel
+    };
 }

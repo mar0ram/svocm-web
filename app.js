@@ -163,6 +163,15 @@ let isSpeechPlaybackActive = false;
 let pendingStudyModeStartAfterAnalyze = false;
 let exampleBook = null;
 let corefMap = null;
+let ocrModal = null;
+let isFetchingApiModels = false;
+let apiModelsConfig = {
+  ai_correct: "",
+  ai_correct_fallback: "",
+  translate: "",
+  coref: "",
+  ocr: ""
+};
 
 const STUDY_AUTO_START_KEY = "svocm_study_auto_start";
 let isStudyModeActive = false;
@@ -284,6 +293,64 @@ let isChunkAiNoteOpen = false;
 let isTreeAiNoteOpen = false;
 let aiCorrectAbortController = null;
 
+function hasLoadedApiModelsConfig() {
+  return Boolean(
+    apiModelsConfig.ai_correct ||
+    apiModelsConfig.translate ||
+    apiModelsConfig.coref ||
+    apiModelsConfig.ocr
+  );
+}
+
+function applyApiModelsConfig(models) {
+  if (!models || typeof models !== "object") return;
+  const pick = (key) => (typeof models[key] === "string" ? models[key].trim() : "");
+  apiModelsConfig = {
+    ai_correct: pick("ai_correct") || apiModelsConfig.ai_correct,
+    ai_correct_fallback: pick("ai_correct_fallback"),
+    translate: pick("translate") || apiModelsConfig.translate,
+    coref: pick("coref") || apiModelsConfig.coref,
+    ocr: pick("ocr") || apiModelsConfig.ocr
+  };
+
+  if (ocrModal && typeof ocrModal.setConfiguredModel === "function") {
+    ocrModal.setConfiguredModel(apiModelsConfig.ocr);
+  }
+  if (corefMap && typeof corefMap.setConfiguredModel === "function") {
+    corefMap.setConfiguredModel(apiModelsConfig.coref);
+  }
+  if (
+    translationModelBadge &&
+    (!translationBody || translationBody.classList.contains("hidden"))
+  ) {
+    syncTranslationModelBadge();
+  }
+  syncAiCorrectButtonAvailability();
+}
+
+async function fetchApiModelsConfig(token) {
+  const authToken = typeof token === "string" ? token.trim() : "";
+  if (!authToken || isFetchingApiModels) return;
+  isFetchingApiModels = true;
+  try {
+    const response = await fetch(`${API_BASE_URL}/config/models`, {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${authToken}`
+      }
+    });
+    if (!response.ok) return;
+    const data = await response.json().catch(() => ({}));
+    if (data && data.models) {
+      applyApiModelsConfig(data.models);
+    }
+  } catch (_) {
+    // モデル設定取得の失敗時は各実行レスポンスのモデル表記にフォールバック
+  } finally {
+    isFetchingApiModels = false;
+  }
+}
+
 // 1. ページ読み込み時の初期化とスリープ対策
 window.addEventListener("DOMContentLoaded", () => {
   // ページを開いた瞬間にRenderサーバーを裏で起こす
@@ -296,6 +363,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const savedPassword = sessionStorage.getItem("svocm_api_token");
   if (savedPassword) {
     authModal.classList.add("hidden");
+    fetchApiModelsConfig(savedPassword);
   }
 });
 
@@ -309,6 +377,10 @@ async function wakeUpServer() {
     if (response.ok) {
       serverStatus.className = "status-badge online";
       statusText.textContent = "サーバー準備完了";
+      const savedPassword = sessionStorage.getItem("svocm_api_token");
+      if (savedPassword && !hasLoadedApiModelsConfig()) {
+        fetchApiModelsConfig(savedPassword);
+      }
     } else {
       throw new Error("Status error");
     }
@@ -354,6 +426,11 @@ loginBtn.addEventListener("click", async () => {
 
     if (!response.ok) {
       throw new Error(`Status error: ${response.status}`);
+    }
+
+    const verifyData = await response.json().catch(() => ({}));
+    if (verifyData && verifyData.models) {
+      applyApiModelsConfig(verifyData.models);
     }
 
     sessionStorage.setItem("svocm_api_token", pwd);
@@ -532,7 +609,7 @@ exampleBook = initExampleBook({
 });
 
 // 画像OCR（トリミング・文選択）ポップアップの初期化
-initOcrModal({
+ocrModal = initOcrModal({
   apiBaseUrl: API_BASE_URL,
   getAuthToken: () => sessionStorage.getItem("svocm_api_token") || "",
   onAuthError: () => {
@@ -556,6 +633,10 @@ initOcrModal({
     statusText.textContent = "サーバー準備完了";
   }
 });
+
+if (ocrModal && apiModelsConfig.ocr) {
+  ocrModal.setConfiguredModel(apiModelsConfig.ocr);
+}
 
 // 統語ツリーの拡大・縮小処理（pivot指定時は基準点が画面上でずれないようスクロール位置を補正）
 function applyTreeZoom(zoomValue, pivot = null) {
@@ -2776,6 +2857,10 @@ corefMap = initCorefMap({
   canHighlightChunks: () => !isStudyModeActive || currentStudyStep >= 3
 });
 
+if (corefMap && apiModelsConfig.coref) {
+  corefMap.setConfiguredModel(apiModelsConfig.coref);
+}
+
 syncCorefToggleAvailability();
 
 // 3.3.7. 複数文（パラグラフ）の1文ずつ切替ナビゲーション
@@ -4151,6 +4236,21 @@ function setTranslationCollapsed(collapsed) {
   }
 }
 
+function syncTranslationModelBadge(usedModel = "") {
+  if (!translationModelBadge) return;
+  const resolvedModel =
+    (typeof usedModel === "string" ? usedModel.trim() : "") ||
+    apiModelsConfig.translate ||
+    "";
+  if (resolvedModel) {
+    translationModelBadge.textContent = resolvedModel;
+    translationModelBadge.classList.remove("hidden");
+  } else {
+    translationModelBadge.textContent = "";
+    translationModelBadge.classList.add("hidden");
+  }
+}
+
 function resetTranslationView() {
   abortActiveTranslation();
   currentTranslationContext = null;
@@ -4168,10 +4268,7 @@ function resetTranslationView() {
     translationModeBadge.textContent = "";
     translationModeBadge.classList.add("hidden");
   }
-  if (translationModelBadge) {
-    translationModelBadge.textContent = "";
-    translationModelBadge.classList.add("hidden");
-  }
+  syncTranslationModelBadge();
   if (translateBtn) {
     translateBtn.disabled = false;
     translateBtn.textContent = "日本語訳を表示";
@@ -4748,16 +4845,7 @@ function renderTranslationResult(data, options = {}) {
     applyTranslationCrossHighlight(activeHighlightIds, new Set(activeHighlightIds));
   }
 
-  if (translationModelBadge) {
-    const modelName = typeof data.model === "string" ? data.model.trim() : "";
-    if (modelName) {
-      translationModelBadge.textContent = modelName;
-      translationModelBadge.classList.remove("hidden");
-    } else {
-      translationModelBadge.textContent = "";
-      translationModelBadge.classList.add("hidden");
-    }
-  }
+  syncTranslationModelBadge(data.model);
 
   if (translationToggleBtn) {
     translationToggleBtn.classList.remove("hidden");
@@ -4832,10 +4920,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   if (translationBody) translationBody.classList.add("hidden");
   setTranslationCollapsed(preserveCollapsed && isTranslationCollapsedByUser);
   if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
-  if (translationModelBadge) {
-    translationModelBadge.textContent = "";
-    translationModelBadge.classList.add("hidden");
-  }
+  syncTranslationModelBadge();
   if (translationChunksEl) translationChunksEl.innerHTML = "";
   if (translationLiteralEl) translationLiteralEl.textContent = "";
   if (translationNaturalEl) translationNaturalEl.textContent = "";
@@ -4876,10 +4961,7 @@ if (translateBtn) {
     if (translationBody) translationBody.classList.add("hidden");
     setTranslationCollapsed(false);
     if (translationToggleBtn) translationToggleBtn.classList.add("hidden");
-    if (translationModelBadge) {
-      translationModelBadge.textContent = "";
-      translationModelBadge.classList.add("hidden");
-    }
+    syncTranslationModelBadge();
     if (translationLoading) translationLoading.classList.remove("hidden");
     translateBtn.disabled = true;
     translateBtn.textContent = "翻訳中...";
@@ -4995,6 +5077,12 @@ function isAiCorrectionBlockedByMode() {
   return Boolean(getAiCorrectBlockReason());
 }
 
+function getAiCorrectDefaultTitle() {
+  return apiModelsConfig.ai_correct
+    ? `AIで構文解析・統語ツリーを検証・補正（${apiModelsConfig.ai_correct}）`
+    : "AIで構文解析・統語ツリーを検証・補正";
+}
+
 function syncAiCorrectButtonAvailability() {
   const isRunning = Boolean(aiCorrectAbortController);
   const blockReason = getAiCorrectBlockReason();
@@ -5003,7 +5091,7 @@ function syncAiCorrectButtonAvailability() {
   [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
     if (btn) btn.disabled = triggerDisabled;
   });
-  const defaultTitle = "AIで構文解析・統語ツリーを検証・補正";
+  const defaultTitle = getAiCorrectDefaultTitle();
   if (aiCorrectBtn) {
     aiCorrectBtn.title = blockReason || defaultTitle;
   }
@@ -5021,7 +5109,7 @@ function setAiCorrectControlsDisabled(disabled) {
   [aiCorrectBtn, treeAiCorrectBtn].forEach((btn) => {
     if (btn) btn.disabled = triggerDisabled;
   });
-  const defaultTitle = "AIで構文解析・統語ツリーを検証・補正";
+  const defaultTitle = getAiCorrectDefaultTitle();
   if (aiCorrectBtn) {
     aiCorrectBtn.title = blockReason || defaultTitle;
   }
@@ -5291,7 +5379,10 @@ function populateAiCorrectNote(targets, aiInfo, options = {}) {
     targets.count.textContent = countText;
   }
   if (targets.model) {
-    const modelName = typeof aiInfo.model === "string" ? aiInfo.model.trim() : "";
+    const modelName =
+      (typeof aiInfo.model === "string" ? aiInfo.model.trim() : "") ||
+      apiModelsConfig.ai_correct ||
+      "";
     const fallbackUsed = Boolean(aiInfo.fallback_used);
     const fallbackReason =
       typeof aiInfo.fallback_reason === "string" ? aiInfo.fallback_reason.trim() : "";

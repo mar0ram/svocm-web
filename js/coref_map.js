@@ -345,8 +345,30 @@ export function initCorefMap(options = {}) {
     let isLoading = false;
     let focusedGroupId = null;
     let abortController = null;
+    let configuredModel = "";
     const collapseTimers = new WeakMap();
     const flipCleanups = new WeakMap();
+
+    function syncModelBadge() {
+        if (!modelBadgeEl) return;
+        const usedModel =
+            currentData && typeof currentData.model === "string"
+                ? currentData.model.trim()
+                : "";
+        const modelName = usedModel || configuredModel;
+        if (modelName) {
+            modelBadgeEl.textContent = modelName;
+            modelBadgeEl.classList.remove("hidden");
+        } else {
+            modelBadgeEl.textContent = "";
+            modelBadgeEl.classList.add("hidden");
+        }
+    }
+
+    function setConfiguredModel(modelName) {
+        configuredModel = typeof modelName === "string" ? modelName.trim() : "";
+        syncModelBadge();
+    }
 
     function setSmoothCollapseOpen(collapseEl, open, opts = {}) {
         if (!collapseEl) return;
@@ -1076,7 +1098,7 @@ export function initCorefMap(options = {}) {
         if (!panelEl) return;
 
         if (!currentData) {
-            if (modelBadgeEl) modelBadgeEl.classList.add("hidden");
+            syncModelBadge();
             if (listEl) {
                 listEl.innerHTML = "";
                 listEl.classList.add("hidden");
@@ -1100,17 +1122,7 @@ export function initCorefMap(options = {}) {
                 )
             : [];
 
-        if (modelBadgeEl) {
-            const modelName =
-                typeof currentData.model === "string" ? currentData.model.trim() : "";
-            if (modelName) {
-                modelBadgeEl.textContent = modelName;
-                modelBadgeEl.classList.remove("hidden");
-            } else {
-                modelBadgeEl.textContent = "";
-                modelBadgeEl.classList.add("hidden");
-            }
-        }
+        syncModelBadge();
 
         const currentMentions = [];
         const outgoingAntecedentGroups = [];
@@ -1744,9 +1756,11 @@ export function initCorefMap(options = {}) {
     }
 
     syncToggleButtonUi();
+    syncModelBadge();
 
     return {
         setContext,
+        setConfiguredModel,
         setPanelOpen,
         isPanelOpen: () => isPanelOpen,
         getPanelHost: () => panelHost,
