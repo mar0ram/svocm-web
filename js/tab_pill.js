@@ -163,6 +163,7 @@ export function createSlidingTabPill(container, options = {}) {
     let isAnimating = false;
     let lastRect = null;
     let liveRect = null;
+    let animTrackMetrics = null;
     let resizeRafId = null;
     let resizeObserver = null;
 
@@ -246,12 +247,29 @@ export function createSlidingTabPill(container, options = {}) {
         liveRect = { ...rect };
     }
 
+    function isSameRect(a, b) {
+        if (!a || !b) return false;
+        return (
+            Math.abs(a.x - b.x) < 1 &&
+            Math.abs(a.y - b.y) < 1 &&
+            Math.abs(a.w - b.w) < 1 &&
+            Math.abs(a.h - b.h) < 1
+        );
+    }
+
+    function isSameTrackMetrics(a, b) {
+        if (!a && !b) return true;
+        if (!a || !b) return false;
+        return Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1;
+    }
+
     function applyStaticRect(rect) {
         const el = ensureElements();
         if (!el || !rect) return;
         el.classList.remove("is-balloon-moving");
         applyLiveRect(rect);
         lastRect = { ...rect };
+        animTrackMetrics = null;
         renderTrack(null);
     }
 
@@ -261,6 +279,7 @@ export function createSlidingTabPill(container, options = {}) {
             rafId = null;
         }
         isAnimating = false;
+        animTrackMetrics = null;
         if (indicator) {
             indicator.classList.remove("is-balloon-moving");
         }
@@ -273,6 +292,16 @@ export function createSlidingTabPill(container, options = {}) {
 
         const toRect = measureButtonRect(targetBtn);
         if (!toRect) return;
+
+        const currentTrackMetrics = getTrackMetrics();
+        if (
+            !animate &&
+            isAnimating &&
+            isSameRect(toRect, lastRect) &&
+            isSameTrackMetrics(currentTrackMetrics, animTrackMetrics)
+        ) {
+            return;
+        }
 
         const fromRect = isAnimating && liveRect ? { ...liveRect } : lastRect;
         cancelAnimation();
@@ -335,6 +364,7 @@ export function createSlidingTabPill(container, options = {}) {
 
             isAnimating = true;
             lastRect = { ...toRect };
+            animTrackMetrics = { w: trackMetrics.w, h: trackMetrics.h };
             el.classList.add("is-balloon-moving");
 
             function stepHorizontal(now) {
@@ -419,6 +449,7 @@ export function createSlidingTabPill(container, options = {}) {
 
         isAnimating = true;
         lastRect = { ...toRect };
+        animTrackMetrics = trackMetrics ? { w: trackMetrics.w, h: trackMetrics.h } : null;
         el.classList.add("is-balloon-moving");
         renderTrack(null);
 

@@ -39,6 +39,19 @@ const CONTEXT_MID_COORD_CONNECTOR_RE = /^(as|than|not|for|so)$/;
 
 const CORRELATIVE_CONTINUATION_RE = /^(also|rather|even|still|not|else|too|as\s+well)$/;
 
+const CORRELATIVE_TAIL_RULES = [
+    {
+        leadRe: /^not\s+(?:only|just|merely|simply|solely|alone)$/,
+        midRe: /^but$/,
+        tailRe: /^(?:also|too|as\s+well)$/
+    },
+    {
+        leadRe: /^not$/,
+        midRe: /^but$/,
+        tailRe: /^(?:rather|instead)$/
+    }
+];
+
 const LEADING_CORRELATIVE_RULES = [
     {
         re: /^not\s+(?:only|just|merely|simply|solely|alone)$/,
@@ -124,6 +137,45 @@ function matchesLeadingCorrelative(text, midTexts) {
     );
 }
 
+function findLeadingCorrelativeInList(list, midTexts, excludedIndices = null) {
+    if (!Array.isArray(list) || list.length === 0) return null;
+    for (let len = 3; len >= 1; len--) {
+        if (len > list.length) continue;
+        let ok = true;
+        const parts = [];
+        for (let k = 0; k < len; k++) {
+            if (
+                (excludedIndices && excludedIndices.has(k)) ||
+                !isLeafCoordConnectorCandidate(list[k])
+            ) {
+                ok = false;
+                break;
+            }
+            const norm = normalizeCoordConnectorText(list[k].text);
+            if (!norm) {
+                ok = false;
+                break;
+            }
+            parts.push(norm);
+        }
+        if (!ok) continue;
+        const joined = parts.join(" ");
+        if (matchesLeadingCorrelative(joined, midTexts)) {
+            return { len, text: joined };
+        }
+    }
+    return null;
+}
+
+function findCorrelativeTailRule(leadText, midText) {
+    if (!leadText || !midText) return null;
+    return (
+        CORRELATIVE_TAIL_RULES.find(
+            (rule) => rule.leadRe.test(leadText) && rule.midRe.test(midText)
+        ) || null
+    );
+}
+
 // 同一階層内の等位接続グループ (coord_group) を結ぶ接続詞・接続表現を汎用的に紐付けるヘルパー
 export function computeCoordConjLinks(chunkList, parentHint = null) {
     const linkMap = new Map();
@@ -175,12 +227,17 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
     pairs.sort((a, b) => a.span - b.span);
 
     const groupMidTexts = new Map();
-    const pushMidText = (group, text) => {
+    const groupMidEntries = new Map();
+    const pushMidText = (group, text, rightIdx) => {
         if (!text) return;
         if (!groupMidTexts.has(group)) {
             groupMidTexts.set(group, []);
         }
         groupMidTexts.get(group).push(text);
+        if (!groupMidEntries.has(group)) {
+            groupMidEntries.set(group, []);
+        }
+        groupMidEntries.get(group).push({ right: rightIdx, text });
     };
 
     pairs.forEach(({ group, left, right }) => {
@@ -229,10 +286,11 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
                 linkMap.set(nextIdx, group);
                 pushMidText(
                     group,
-                    `${normMid} ${normalizeCoordConnectorText(chunkList[nextIdx].text)}`
+                    `${normMid} ${normalizeCoordConnectorText(chunkList[nextIdx].text)}`,
+                    right
                 );
             } else {
-                pushMidText(group, normMid);
+                pushMidText(group, normMid, right);
             }
             return;
         }
@@ -256,19 +314,47 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
                 ) {
                     pushMidText(
                         group,
-                        `${normSub0} ${normalizeCoordConnectorText(sub1.text)}`
+                        `${normSub0} ${normalizeCoordConnectorText(sub1.text)}`,
+                        right
                     );
                 } else {
-                    pushMidText(group, normSub0);
+                    pushMidText(group, normSub0, right);
                 }
             }
         }
     });
 
+    function linkCorrelativeTail(startIdx, coordGroup, tailRe) {
+        for (let k = startIdx; k < chunkList.length; k++) {
+            if (linkMap.has(k) || allSubstantiveSet.has(k)) continue;
+            if (!isLeafCoordConnectorCandidate(chunkList[k])) continue;
+            const norm1 = normalizeCoordConnectorText(chunkList[k].text);
+            if (norm1 && tailRe.test(norm1)) {
+                linkMap.set(k, coordGroup);
+                return true;
+            }
+            if (
+                k + 1 < chunkList.length &&
+                !linkMap.has(k + 1) &&
+                !allSubstantiveSet.has(k + 1) &&
+                isLeafCoordConnectorCandidate(chunkList[k + 1])
+            ) {
+                const norm2 = normalizeCoordConnectorText(chunkList[k + 1].text);
+                if (norm1 && norm2 && tailRe.test(`${norm1} ${norm2}`)) {
+                    linkMap.set(k, coordGroup);
+                    linkMap.set(k + 1, coordGroup);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     substantiveGroupIndices.forEach((members, group) => {
         const firstIdx = members[0];
         const midTexts = groupMidTexts.get(group) || [];
         let foundLeading = false;
+        let leadingText = "";
 
         for (let len = 3; len >= 1; len--) {
             const start = firstIdx - len;
@@ -292,11 +378,13 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
                 parts.push(norm);
             }
             if (!ok) continue;
-            if (matchesLeadingCorrelative(parts.join(" "), midTexts)) {
+            const joined = parts.join(" ");
+            if (matchesLeadingCorrelative(joined, midTexts)) {
                 for (let k = start; k < firstIdx; k++) {
                     linkMap.set(k, group);
                 }
                 foundLeading = true;
+                leadingText = joined;
                 break;
             }
         }
@@ -312,38 +400,62 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
                 coordGroup: group,
                 midTexts
             });
+            const innerLead = findLeadingCorrelativeInList(
+                chunkList[firstIdx].sub_chunks,
+                midTexts
+            );
+            if (innerLead) {
+                leadingText = innerLead.text;
+            }
+        }
+
+        if (leadingText) {
+            const midEntries = groupMidEntries.get(group) || [];
+            midEntries.forEach(({ right, text }) => {
+                const tailRule = findCorrelativeTailRule(leadingText, text);
+                if (!tailRule) return;
+                const rightItem = chunkList[right];
+                if (
+                    rightItem &&
+                    Array.isArray(rightItem.sub_chunks) &&
+                    rightItem.sub_chunks.length > 0
+                ) {
+                    const existingHint = childHints.get(right);
+                    if (existingHint && existingHint.type === "mid") {
+                        existingHint.tailRe = tailRule.tailRe;
+                    } else if (!existingHint) {
+                        childHints.set(right, {
+                            type: "correlative_tail",
+                            coordGroup: group,
+                            tailRe: tailRule.tailRe
+                        });
+                    }
+                } else if (
+                    right + 1 < chunkList.length &&
+                    !linkMap.has(right + 1) &&
+                    !allSubstantiveSet.has(right + 1) &&
+                    isLeafCoordConnectorCandidate(chunkList[right + 1])
+                ) {
+                    const nextNorm = normalizeCoordConnectorText(chunkList[right + 1].text);
+                    if (nextNorm && tailRule.tailRe.test(nextNorm)) {
+                        linkMap.set(right + 1, group);
+                    }
+                }
+            });
         }
     });
 
     if (parentHint && hasCoordGroup(parentHint.coordGroup)) {
         if (parentHint.type === "leading") {
-            const midTexts = parentHint.midTexts || [];
-            for (let len = 3; len >= 1; len--) {
-                if (len > chunkList.length) continue;
-                let ok = true;
-                const parts = [];
-                for (let k = 0; k < len; k++) {
-                    if (
-                        linkMap.has(k) ||
-                        allSubstantiveSet.has(k) ||
-                        !isLeafCoordConnectorCandidate(chunkList[k])
-                    ) {
-                        ok = false;
-                        break;
-                    }
-                    const norm = normalizeCoordConnectorText(chunkList[k].text);
-                    if (!norm) {
-                        ok = false;
-                        break;
-                    }
-                    parts.push(norm);
-                }
-                if (!ok) continue;
-                if (matchesLeadingCorrelative(parts.join(" "), midTexts)) {
-                    for (let k = 0; k < len; k++) {
-                        linkMap.set(k, parentHint.coordGroup);
-                    }
-                    break;
+            const excluded = new Set([...linkMap.keys(), ...allSubstantiveSet]);
+            const matched = findLeadingCorrelativeInList(
+                chunkList,
+                parentHint.midTexts || [],
+                excluded
+            );
+            if (matched) {
+                for (let k = 0; k < matched.len; k++) {
+                    linkMap.set(k, parentHint.coordGroup);
                 }
             }
         } else if (parentHint.type === "mid") {
@@ -363,8 +475,12 @@ export function computeCoordConjLinks(chunkList, parentHint = null) {
                     )
                 ) {
                     linkMap.set(1, parentHint.coordGroup);
+                } else if (parentHint.tailRe) {
+                    linkCorrelativeTail(1, parentHint.coordGroup, parentHint.tailRe);
                 }
             }
+        } else if (parentHint.type === "correlative_tail" && parentHint.tailRe) {
+            linkCorrelativeTail(0, parentHint.coordGroup, parentHint.tailRe);
         }
     }
 

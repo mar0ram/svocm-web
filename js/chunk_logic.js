@@ -536,6 +536,106 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
     const indirectQTokenLabels = {};
     const specialTokenLabels = {};
 
+    function findFirstAdnominalModIdx(chunk) {
+        if (!chunk || !Array.isArray(chunk.sub_chunks) || chunk.sub_chunks.length < 2) {
+            return -1;
+        }
+        const isPostnominalToInf = (s) =>
+            isToInfinitiveRole(s.role) && Boolean(s.clause_type && /後置修飾/.test(s.clause_type));
+        const isPlainCoordMList =
+            chunk.role === "M" && chunk.sub_chunks.some((s) => s.role === "Conj");
+        return chunk.sub_chunks.findIndex((s, idx) => {
+            if (isPostnominalToInf(s)) return true;
+            if (s.role !== "M") return false;
+            if (
+                s.clause_type &&
+                /関係詞|接触節|分詞句|同格節|後置修飾|前置詞/.test(s.clause_type) &&
+                !/複合関係詞/.test(s.clause_type)
+            ) {
+                return true;
+            }
+            return (
+                !s.clause_type &&
+                !isPlainCoordMList &&
+                idx > 0 &&
+                chunk.sub_chunks[idx - 1].role !== "Conj"
+            );
+        });
+    }
+
+    function annotateAdnominalRelOrIqHead(chunk, label, tokenLabelMap, checkHeadTextFn) {
+        if (!chunk || !Array.isArray(chunk.sub_chunks) || chunk.sub_chunks.length < 2) {
+            return false;
+        }
+
+        if (
+            chunk.sub_chunks.length === 2 &&
+            chunk.sub_chunks[0].role === "M" &&
+            !chunk.sub_chunks[0].clause_type &&
+            (!Array.isArray(chunk.sub_chunks[0].sub_chunks) || chunk.sub_chunks[0].sub_chunks.length === 0) &&
+            chunk.sub_chunks[1].role === chunk.role &&
+            hasAdnominalModifierSubChunk(chunk.sub_chunks[1])
+        ) {
+            const preSub = chunk.sub_chunks[0];
+            const coreWrap = chunk.sub_chunks[1];
+            const firstModIdx = findFirstAdnominalModIdx(coreWrap);
+            if (firstModIdx > 0) {
+                const headSlice = [preSub, ...coreWrap.sub_chunks.slice(0, firstModIdx)];
+                const headText = joinChunkSpanText(headSlice, tokens);
+                if (checkHeadTextFn(headText, headSlice[0])) {
+                    const mergedHead = {
+                        text: headText,
+                        role: chunk.role,
+                        displayRoleLabel: label,
+                        start: headSlice[0].start,
+                        end: headSlice[headSlice.length - 1].end
+                    };
+                    if (typeof mergedHead.start === "number" && typeof mergedHead.end === "number") {
+                        for (let ti = mergedHead.start; ti <= mergedHead.end; ti++) {
+                            tokenLabelMap[ti] = label;
+                        }
+                    }
+                    chunk.sub_chunks = [mergedHead, ...coreWrap.sub_chunks.slice(firstModIdx)];
+                    return true;
+                }
+            }
+        }
+
+        if (hasAdnominalModifierSubChunk(chunk)) {
+            const firstModIdx = findFirstAdnominalModIdx(chunk);
+            if (firstModIdx > 0) {
+                const headSubs = chunk.sub_chunks.slice(0, firstModIdx);
+                const headText = joinChunkSpanText(headSubs, tokens);
+                if (checkHeadTextFn(headText, headSubs[0])) {
+                    if (
+                        headSubs.length === 1 &&
+                        Array.isArray(headSubs[0].sub_chunks) &&
+                        headSubs[0].sub_chunks.length >= 2 &&
+                        annotateAdnominalRelOrIqHead(
+                            headSubs[0],
+                            label,
+                            tokenLabelMap,
+                            checkHeadTextFn
+                        )
+                    ) {
+                        return true;
+                    }
+                    headSubs.forEach((hs) => {
+                        hs.displayRoleLabel = label;
+                        if (typeof hs.start === "number" && typeof hs.end === "number") {
+                            for (let ti = hs.start; ti <= hs.end; ti++) {
+                                tokenLabelMap[ti] = label;
+                            }
+                        }
+                    });
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     function processChunkList(chunkList, parentClauseType = "") {
         if (!Array.isArray(chunkList) || chunkList.length === 0) return;
 
@@ -652,10 +752,14 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
         const isRelContext =
             /関係詞/.test(parentClauseType || "") && !/関係詞省略/.test(parentClauseType || "");
         chunkList.forEach((c, idx) => {
+            const alreadyAnnotated =
+                typeof c.displayRoleLabel === "string" &&
+                /^(間接疑問|関係詞)/.test(c.displayRoleLabel);
             const isQOrExcl = isSentenceInitialQuestionOrExclamative(c, tokens, fullText);
             const origRole = String(c.role || "").trim();
             const caseSuffix = ["S", "O", "C"].includes(origRole) ? ` (${origRole})` : "";
             if (
+                !alreadyAnnotated &&
                 idx <= 1 &&
                 !isConjunctiveAdverbHoweverChunk(c, tokens) &&
                 isIndirectQuestionChunk(
@@ -669,26 +773,60 @@ export function annotateSpecialRolesAndRelatives(chunks, tokens, fullText = "") 
                 )
             ) {
                 const iqLabel = `間接疑問${caseSuffix}`;
-                c.role = "間接疑問";
-                c.displayRoleLabel = iqLabel;
-                delete c.clause_type;
-                if (typeof c.start === "number" && typeof c.end === "number") {
-                    for (let ti = c.start; ti <= c.end; ti++) {
-                        indirectQTokenLabels[ti] = iqLabel;
+                const handledAdnominal = annotateAdnominalRelOrIqHead(
+                    c,
+                    iqLabel,
+                    indirectQTokenLabels,
+                    (headText, headStartChunk) =>
+                        isIndirectQuestionChunk(
+                            { ...headStartChunk, text: headText },
+                            chunkList,
+                            idx,
+                            tokens,
+                            parentClauseType,
+                            isRelContext,
+                            isQOrExcl
+                        )
+                );
+                if (!handledAdnominal) {
+                    c.role = "間接疑問";
+                    c.displayRoleLabel = iqLabel;
+                    delete c.clause_type;
+                    if (typeof c.start === "number" && typeof c.end === "number") {
+                        for (let ti = c.start; ti <= c.end; ti++) {
+                            indirectQTokenLabels[ti] = iqLabel;
+                        }
                     }
                 }
             } else if (
+                !alreadyAnnotated &&
                 idx <= 1 &&
                 !isConjunctiveAdverbHoweverChunk(c, tokens) &&
                 isRelativeChunkText(c.text, isRelContext, isQOrExcl, parentClauseType, origRole, idx)
             ) {
                 const relLabel = `関係詞${caseSuffix}`;
-                c.role = "関係詞";
-                c.displayRoleLabel = relLabel;
-                delete c.clause_type;
-                if (typeof c.start === "number" && typeof c.end === "number") {
-                    for (let ti = c.start; ti <= c.end; ti++) {
-                        relTokenLabels[ti] = relLabel;
+                const handledAdnominal = annotateAdnominalRelOrIqHead(
+                    c,
+                    relLabel,
+                    relTokenLabels,
+                    (headText) =>
+                        isRelativeChunkText(
+                            headText,
+                            isRelContext,
+                            isQOrExcl,
+                            parentClauseType,
+                            origRole,
+                            idx
+                        )
+                );
+                if (!handledAdnominal) {
+                    c.role = "関係詞";
+                    c.displayRoleLabel = relLabel;
+                    delete c.clause_type;
+                    if (typeof c.start === "number" && typeof c.end === "number") {
+                        for (let ti = c.start; ti <= c.end; ti++) {
+                            relTokenLabels[ti] = relLabel;
+                        }
                     }
                 }
             }

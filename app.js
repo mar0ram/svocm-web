@@ -3129,7 +3129,9 @@ function updateParagraphNavUi(options = {}) {
   }
 
   if (activeTabBtn) {
-    paragraphTabPill.moveTo(activeTabBtn, { animate });
+    if (!options || options.syncPill !== false) {
+      paragraphTabPill.moveTo(activeTabBtn, { animate });
+    }
     if (options && options.scrollTab !== false) {
       const tabsScrollEl = paragraphSentenceTabs
         ? paragraphSentenceTabs.closest(".paragraph-tabs-scroll")
@@ -3346,7 +3348,12 @@ async function selectParagraphSentence(targetIndex, options = {}) {
     paragraphAnalysisCache.set(targetIndex, entry);
     updateParagraphPreviewSentence(targetIndex);
     paragraphAnalyzeAbortController = null;
-    updateParagraphNavUi({ animate: false, loading: false, scrollTab: false });
+    updateParagraphNavUi({
+      animate: false,
+      loading: false,
+      scrollTab: false,
+      syncPill: false
+    });
     applyCachedParagraphSentence(entry, targetIndex);
   } catch (err) {
     if (err && err.name === "AbortError") {
@@ -6274,15 +6281,18 @@ function showWarning(msg) {
 }
 
 // 6. 画面サイズ・向き・コンテナ幅変更時の即時レイアウト追従
-function syncResponsiveLayoutNow() {
+function syncResponsiveLayoutNow(options = {}) {
   const isResultVisible = Boolean(enResult && !enResult.classList.contains("hidden"));
   if (!isResultVisible) return;
 
+  const treeOnly = Boolean(options && options.treeOnly);
   const canShowTree = !isStudyModeActive || currentStudyStep >= 3;
   const treeEl = document.getElementById("en-tree");
   if (canShowTree && isTreeAutoFitMode && treeEl && treeEl.clientWidth > 0) {
     fitTreeToContainer();
   }
+
+  if (treeOnly) return;
 
   if (paragraphSentences.length >= 2 && paragraphSentenceTabs) {
     paragraphTabPill.sync({ animate: false });
@@ -6320,23 +6330,36 @@ function syncResponsiveLayoutNow() {
 
 function initResponsiveLayoutSync() {
   let layoutRafId = null;
-  let lastTreeWidth = -1;
+  let pendingTreeOnly = true;
+  const containerEl = document.querySelector(".container");
+  const initialTreeEl = document.getElementById("en-tree");
+  let lastContainerWidth = containerEl ? containerEl.clientWidth : -1;
+  let lastTreeWidth = initialTreeEl ? initialTreeEl.clientWidth : -1;
 
   function scheduleSync(treeOnly = false) {
     if (treeOnly) {
       const treeEl = document.getElementById("en-tree");
       const w = treeEl ? treeEl.clientWidth : 0;
       if (w <= 0 || w === lastTreeWidth) return;
-      lastTreeWidth = w;
+    }
+    if (layoutRafId === null) {
+      pendingTreeOnly = Boolean(treeOnly);
+    } else if (!treeOnly) {
+      pendingTreeOnly = false;
     }
     if (layoutRafId !== null) return;
     layoutRafId = requestAnimationFrame(() => {
+      const runTreeOnly = pendingTreeOnly;
       layoutRafId = null;
+      pendingTreeOnly = true;
+      if (containerEl && containerEl.clientWidth > 0) {
+        lastContainerWidth = containerEl.clientWidth;
+      }
       const treeEl = document.getElementById("en-tree");
       if (treeEl && treeEl.clientWidth > 0) {
         lastTreeWidth = treeEl.clientWidth;
       }
-      syncResponsiveLayoutNow();
+      syncResponsiveLayoutNow({ treeOnly: runTreeOnly });
     });
   }
 
@@ -6347,17 +6370,28 @@ function initResponsiveLayoutSync() {
   }
 
   if (typeof window.ResizeObserver === "function") {
-    const containerEl = document.querySelector(".container");
     const treeEl = document.getElementById("en-tree");
     const observer = new window.ResizeObserver((entries) => {
-      let onlyTree = true;
+      let containerWidthChanged = false;
+      let treeWidthChanged = false;
       for (const entry of entries) {
-        if (entry.target !== treeEl) {
-          onlyTree = false;
-          break;
+        if (entry.target === containerEl) {
+          const w = containerEl ? containerEl.clientWidth : 0;
+          if (w > 0 && Math.abs(w - lastContainerWidth) >= 1) {
+            containerWidthChanged = true;
+          }
+        } else if (entry.target === treeEl) {
+          const w = treeEl ? treeEl.clientWidth : 0;
+          if (w > 0 && Math.abs(w - lastTreeWidth) >= 1) {
+            treeWidthChanged = true;
+          }
         }
       }
-      scheduleSync(onlyTree);
+      if (containerWidthChanged) {
+        scheduleSync(false);
+      } else if (treeWidthChanged) {
+        scheduleSync(true);
+      }
     });
     if (containerEl) observer.observe(containerEl);
     if (treeEl) observer.observe(treeEl);
