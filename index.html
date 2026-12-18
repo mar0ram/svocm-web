@@ -481,17 +481,28 @@
 
         <div class="chunks-section-header">
           <h3 class="chunks-section-title">チャンク（意味の塊）ごとの構造</h3>
-          <div id="en-ai-chunks-controls" class="chunks-ai-controls hidden">
-            <div id="en-ai-source-tabs" class="ai-source-tabs" role="group" aria-label="解析結果の切り替え">
-              <button id="en-source-base-btn" class="ai-source-btn active" type="button" data-source="base">通常解析</button>
-              <button id="en-source-ai-btn" class="ai-source-btn" type="button" data-source="ai">AI補正</button>
+          <div class="chunks-section-actions">
+            <div id="en-ai-chunks-controls" class="chunks-ai-controls hidden">
+              <div id="en-ai-source-tabs" class="ai-source-tabs" role="group" aria-label="解析結果の切り替え">
+                <button id="en-source-base-btn" class="ai-source-btn active" type="button" data-source="base">通常解析</button>
+                <button id="en-source-ai-btn" class="ai-source-btn" type="button" data-source="ai">AI補正</button>
+              </div>
+              <button id="en-ai-correct-note-toggle-btn" class="ai-note-toggle-btn hidden" type="button" aria-expanded="false" aria-controls="en-ai-correct-note-collapse">
+                <span class="ai-note-toggle-label">解説</span>
+                <svg class="ai-note-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
             </div>
-            <button id="en-ai-correct-note-toggle-btn" class="ai-note-toggle-btn hidden" type="button" aria-expanded="false" aria-controls="en-ai-correct-note-collapse">
-              <span class="ai-note-toggle-label">解説</span>
-              <svg class="ai-note-toggle-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
+            <div class="chunk-edit-trigger-wrap">
+              <button id="chunk-edit-mode-btn" class="secondary-btn chunk-grid-btn tree-edit-mode-btn" type="button" aria-pressed="false" aria-controls="chunk-edit-bar" title="チャンクをドラッグまたはタップして係り先・役割を手動編集">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path>
+                </svg>
+                <span class="chunk-grid-btn-label">編集モード</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -509,8 +520,42 @@
           </div>
         </div>
 
+        <div id="chunk-edit-bar" class="smooth-collapse tree-edit-collapse hidden" role="region" aria-label="チャンクの係り先・役割編集コントロール" aria-hidden="true">
+          <div class="smooth-collapse-inner">
+            <div class="tree-edit-bar smooth-collapse-content">
+              <div class="tree-edit-bar-top">
+                <div class="tree-edit-status-group">
+                  <span class="tree-edit-badge">編集モード</span>
+                  <span id="chunk-edit-count" class="tree-edit-count">手動変更: 0件</span>
+                  <span id="chunk-edit-status" class="tree-edit-status hidden" role="status" aria-live="polite">再解析中...</span>
+                </div>
+                <div class="tree-edit-actions">
+                  <button id="chunk-edit-undo-btn" class="secondary-btn tree-edit-action-btn" type="button" disabled>1つ戻す</button>
+                  <button id="chunk-edit-reset-btn" class="secondary-btn tree-edit-action-btn" type="button" disabled>自動解析に戻す</button>
+                  <button id="chunk-edit-exit-btn" class="secondary-btn tree-edit-action-btn" type="button">終了</button>
+                </div>
+              </div>
+              <div id="chunk-edit-role-bar" class="edit-role-bar hidden" role="group" aria-label="選択中チャンクの役割変更">
+                <span id="chunk-edit-role-target" class="edit-role-target"></span>
+                <div class="edit-role-buttons">
+                  <button class="edit-role-btn edit-role-s" type="button" data-edit-role="S">S</button>
+                  <button class="edit-role-btn edit-role-v" type="button" data-edit-role="V">V (ROOT)</button>
+                  <button class="edit-role-btn edit-role-o" type="button" data-edit-role="O">O</button>
+                  <button class="edit-role-btn edit-role-c" type="button" data-edit-role="C">C</button>
+                  <button class="edit-role-btn edit-role-m" type="button" data-edit-role="M">M</button>
+                </div>
+              </div>
+              <p id="chunk-edit-hint" class="tree-edit-hint">変更したいチャンクから別のチャンクへ線を引くか、タップ→係り先タップで繋ぎ変えてください（1タップでS/V/O/C/Mの役割変更もできます）。</p>
+              <div id="chunk-edit-error" class="error-box tree-edit-error-box hidden"></div>
+            </div>
+          </div>
+        </div>
+
         <div id="study-plain-sentence" class="study-plain-sentence hidden"></div>
-        <div id="en-chunks" class="chunks-container"></div>
+        <div id="en-chunks-stage" class="chunks-edit-stage">
+          <div id="en-chunks" class="chunks-container"></div>
+          <svg id="chunk-edit-drag-svg" class="chunk-edit-drag-svg" aria-hidden="true"></svg>
+        </div>
 
         <div class="legend">
           <div class="legend-items">
@@ -642,6 +687,16 @@
                   <button id="tree-edit-undo-btn" class="secondary-btn tree-edit-action-btn" type="button" disabled>1つ戻す</button>
                   <button id="tree-edit-reset-btn" class="secondary-btn tree-edit-action-btn" type="button" disabled>自動解析に戻す</button>
                   <button id="tree-edit-exit-btn" class="secondary-btn tree-edit-action-btn" type="button">終了</button>
+                </div>
+              </div>
+              <div id="tree-edit-role-bar" class="edit-role-bar hidden" role="group" aria-label="選択中要素の役割変更">
+                <span id="tree-edit-role-target" class="edit-role-target"></span>
+                <div class="edit-role-buttons">
+                  <button class="edit-role-btn edit-role-s" type="button" data-edit-role="S">S</button>
+                  <button class="edit-role-btn edit-role-v" type="button" data-edit-role="V">V (ROOT)</button>
+                  <button class="edit-role-btn edit-role-o" type="button" data-edit-role="O">O</button>
+                  <button class="edit-role-btn edit-role-c" type="button" data-edit-role="C">C</button>
+                  <button class="edit-role-btn edit-role-m" type="button" data-edit-role="M">M</button>
                 </div>
               </div>
               <p id="tree-edit-hint" class="tree-edit-hint">変更したい単語から新しい係り先へ線を引くか、単語をタップ→係り先をタップして繋ぎ変えてください（同じ単語を2回タップでROOT）。</p>

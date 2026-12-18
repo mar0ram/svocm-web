@@ -1581,59 +1581,6 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     return out;
   }
 
-  function isTightPostPrepNode(postNode) {
-    if (!postNode || postNode.chunkRole !== "M") return false;
-    const ct = postNode.clauseType || "";
-    if (ct && ct !== "前置詞句") return false;
-    if (ct === "前置詞句") return true;
-    const toks = postNode.tokens;
-    if (!Array.isArray(toks) || toks.length < 2) return false;
-    if (toks[0].pos === "ADP") return true;
-    if (
-      toks[0].pos === "ADV" &&
-      toks[0].dep === "advmod" &&
-      toks.some((t) => t.id === toks[0].head_id && t.pos === "ADP")
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  function analyzeNominalHeadDecomposition(grp) {
-    if (!grp || !Array.isArray(grp.tokens) || grp.tokens.length < 2) return null;
-    const { localChildren, localRoots } = buildLocalDepGraph(grp.tokens);
-    if (localRoots.length !== 1) return null;
-    const headTok = localRoots[0];
-    if (headTok.pos !== "NOUN" && headTok.pos !== "PROPN") return null;
-
-    const ch = localChildren[headTok.id] || [];
-    const lefts = ch.filter((c) => c.id < headTok.id).sort((a, b) => a.id - b.id);
-    const rights = ch.filter((c) => c.id > headTok.id).sort((a, b) => a.id - b.id);
-    if (lefts.length === 0) return null;
-    if (rights.some((r) => r.dep === "cc" || r.dep === "conj")) return null;
-
-    let coreStart = lefts.length;
-    while (coreStart > 0 && lefts[coreStart - 1].dep === "compound") {
-      coreStart--;
-    }
-    let detEnd = 0;
-    while (
-      detEnd < coreStart &&
-      (lefts[detEnd].dep === "predet" ||
-        lefts[detEnd].dep === "det" ||
-        lefts[detEnd].dep === "poss" ||
-        lefts[detEnd].dep === "preconj")
-    ) {
-      detEnd++;
-    }
-    const detLefts = lefts.slice(0, detEnd);
-    const modLefts = lefts.slice(detEnd, coreStart);
-    const coreLefts = lefts.slice(coreStart);
-    if (detLefts.length === 0 && modLefts.length === 0) return null;
-
-    return { headTok, localChildren, detLefts, modLefts, coreLefts, rights };
-  }
-
   function buildNodeFromHierarchyItem(item) {
     if (!item.isContainer) {
       return getLeafChunkNode(item.groupIdx);
@@ -1683,304 +1630,106 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
         rawHeadIdx = 0;
       }
 
-      const headChildItem = item.children[rawHeadIdx];
-      const headDecomp =
-        headChildItem &&
-        !headChildItem.isContainer &&
-        rawHeadIdx < item.children.length - 1
-          ? analyzeNominalHeadDecomposition(groups[headChildItem.groupIdx])
-          : null;
+      const expandLeftPremodIfNeeded = (ci, idx) => {
+        if (idx >= rawHeadIdx || ci.isContainer || ci.role !== "M") {
+          return [buildNodeFromHierarchyItem(ci)];
+        }
+        const grp = groups[ci.groupIdx];
+        if (!grp || grp.clauseType || !Array.isArray(grp.tokens) || grp.tokens.length < 2) {
+          return [buildNodeFromHierarchyItem(ci)];
+        }
+        const { localChildren, localRoots } = buildLocalDepGraph(grp.tokens);
+        if (localRoots.length < 2) {
+          return [buildNodeFromHierarchyItem(ci)];
+        }
+        const allAttachRightInContainer = localRoots.every(
+          (r) => containerTokenIds.has(r.head_id) && r.head_id > r.id
+        );
+        if (!allAttachRightInContainer) {
+          return [buildNodeFromHierarchyItem(ci)];
+        }
+        return localRoots.map((r) => {
+          const subNode = buildLocalDepSubtree(
+            r,
+            localChildren,
+            false,
+            false,
+            grp.displayRole || grp.role,
+            grp.role,
+            grp.inModClause,
+            grp.grayLevel
+          );
+          const subIdSet = new Set(subNode.tokenIds || [r.id]);
+          subNode.chunkRole = grp.role;
+          subNode.role = grp.role;
+          subNode.displayRoleLabel = grp.displayRole || grp.role;
+          subNode.tokens = grp.tokens.filter((t) => subIdSet.has(t.id));
+          subNode.inModClause = grp.inModClause;
+          subNode.grayLevel = grp.grayLevel;
+          subNode.coordGroup = grp.coordGroup || null;
+          subNode.apposGroup = grp.apposGroup || null;
+          subNode.isAppos = Boolean(grp.isAppos);
+          return subNode;
+        });
+      };
 
-      let usedXBarBuild = false;
-      if (headDecomp !== null) {
-        const rightBuilt = item.children
-          .slice(rawHeadIdx + 1)
-          .map((ci) => buildNodeFromHierarchyItem(ci));
-        const collapsedRight = collapseCoordinatedArgRuns(
-          rightBuilt,
+      const childNodes = [];
+      item.children.forEach((ci, idx) => {
+        childNodes.push(...expandLeftPremodIfNeeded(ci, idx));
+      });
+      const collapsedChildren = collapseCoordinatedArgRuns(
+        childNodes,
+        item.inModClause,
+        item.grayLevel
+      );
+      const hasExternalHead = (n) =>
+        Array.isArray(n.tokens) &&
+        n.tokens.some(
+          (t) => t.head_id === t.id || !containerTokenIds.has(t.head_id)
+        );
+
+      let headIdx = -1;
+      if (item.role !== "M") {
+        headIdx = collapsedChildren.findIndex(
+          (n) => n.chunkRole === item.role && hasExternalHead(n)
+        );
+        if (headIdx === -1) {
+          headIdx = collapsedChildren.findIndex((n) => n.chunkRole === item.role);
+        }
+      }
+      if (headIdx === -1) {
+        headIdx = collapsedChildren.findIndex((n) => hasExternalHead(n));
+      }
+      if (headIdx === -1) {
+        headIdx = 0;
+      }
+
+      combined = collapsedChildren[headIdx];
+      for (let i = headIdx - 1; i >= 0; i--) {
+        const isFinal = i === 0 && headIdx === collapsedChildren.length - 1;
+        combined = mergeTwoNodes(
+          collapsedChildren[i],
+          combined,
+          isFinal ? item.role : "句",
+          isFinal ? item.role : "Phrase",
           item.inModClause,
           item.grayLevel
         );
-        let tightCount = 0;
-        while (
-          tightCount < collapsedRight.length &&
-          isTightPostPrepNode(collapsedRight[tightCount])
-        ) {
-          tightCount++;
-        }
-
-        if (tightCount > 0) {
-          usedXBarBuild = true;
-          const headGrp = groups[headChildItem.groupIdx];
-          const leftBuilt = item.children
-            .slice(0, rawHeadIdx)
-            .map((ci) => buildNodeFromHierarchyItem(ci));
-          const collapsedLeft = collapseCoordinatedArgRuns(
-            leftBuilt,
-            item.inModClause,
-            item.grayLevel
-          );
-          const tightPostNodes = collapsedRight.slice(0, tightCount);
-          const outerPostNodes = collapsedRight.slice(tightCount);
-
-          const { headTok, localChildren, detLefts, modLefts, coreLefts, rights } =
-            headDecomp;
-          const buildPart = (tok) =>
-            buildLocalDepSubtree(
-              tok,
-              localChildren,
-              false,
-              false,
-              headGrp.displayRole || headGrp.role,
-              headGrp.role,
-              headGrp.inModClause,
-              headGrp.grayLevel
-            );
-
-          let cur = createLeafNode(headTok, headGrp.inModClause, headGrp.grayLevel);
-          for (let i = coreLefts.length - 1; i >= 0; i--) {
-            cur = mergeTwoNodes(
-              buildPart(coreLefts[i]),
-              cur,
-              "句",
-              "Phrase",
-              headGrp.inModClause,
-              headGrp.grayLevel
-            );
-          }
-          for (let i = 0; i < rights.length; i++) {
-            cur = mergeTwoNodes(
-              cur,
-              buildPart(rights[i]),
-              "句",
-              "Phrase",
-              headGrp.inModClause,
-              headGrp.grayLevel
-            );
-          }
-          for (let i = 0; i < tightPostNodes.length; i++) {
-            cur = mergeTwoNodes(
-              cur,
-              tightPostNodes[i],
-              "句",
-              "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          for (let i = modLefts.length - 1; i >= 0; i--) {
-            cur = mergeTwoNodes(
-              buildPart(modLefts[i]),
-              cur,
-              "句",
-              "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          for (let i = detLefts.length - 1; i >= 0; i--) {
-            cur = mergeTwoNodes(
-              buildPart(detLefts[i]),
-              cur,
-              "句",
-              "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          for (let i = collapsedLeft.length - 1; i >= 0; i--) {
-            cur = mergeTwoNodes(
-              collapsedLeft[i],
-              cur,
-              "句",
-              "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          for (let i = 0; i < outerPostNodes.length; i++) {
-            cur = mergeTwoNodes(
-              cur,
-              outerPostNodes[i],
-              "句",
-              "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          combined = cur;
-          leftBuilt.forEach((cn) => {
-            if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
-          });
-          allChildTokens.push(...headGrp.tokens);
-          rightBuilt.forEach((cn) => {
-            if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
-          });
-        } else {
-          const leftBuilt = item.children
-            .slice(0, rawHeadIdx)
-            .map((ci) => buildNodeFromHierarchyItem(ci));
-          const headNode = getLeafChunkNode(headChildItem.groupIdx);
-          const childNodes = [...leftBuilt, headNode, ...rightBuilt];
-          const collapsedChildren = collapseCoordinatedArgRuns(
-            childNodes,
-            item.inModClause,
-            item.grayLevel
-          );
-          const hasExternalHead = (n) =>
-            Array.isArray(n.tokens) &&
-            n.tokens.some(
-              (t) => t.head_id === t.id || !containerTokenIds.has(t.head_id)
-            );
-          let headIdx = -1;
-          if (item.role !== "M") {
-            headIdx = collapsedChildren.findIndex(
-              (n) => n.chunkRole === item.role && hasExternalHead(n)
-            );
-            if (headIdx === -1) {
-              headIdx = collapsedChildren.findIndex(
-                (n) => n.chunkRole === item.role
-              );
-            }
-          }
-          if (headIdx === -1) {
-            headIdx = collapsedChildren.findIndex((n) => hasExternalHead(n));
-          }
-          if (headIdx === -1) {
-            headIdx = 0;
-          }
-          combined = collapsedChildren[headIdx];
-          for (let i = headIdx - 1; i >= 0; i--) {
-            const isFinal = i === 0 && headIdx === collapsedChildren.length - 1;
-            combined = mergeTwoNodes(
-              collapsedChildren[i],
-              combined,
-              isFinal ? item.role : "句",
-              isFinal ? item.role : "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          for (let i = headIdx + 1; i < collapsedChildren.length; i++) {
-            const isFinal = i === collapsedChildren.length - 1;
-            combined = mergeTwoNodes(
-              combined,
-              collapsedChildren[i],
-              isFinal ? item.role : "句",
-              isFinal ? item.role : "Phrase",
-              item.inModClause,
-              item.grayLevel
-            );
-          }
-          childNodes.forEach((cn) => {
-            if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
-          });
-          usedXBarBuild = true;
-        }
       }
-
-      if (!usedXBarBuild) {
-        const expandLeftPremodIfNeeded = (ci, idx) => {
-          if (idx >= rawHeadIdx || ci.isContainer || ci.role !== "M") {
-            return [buildNodeFromHierarchyItem(ci)];
-          }
-          const grp = groups[ci.groupIdx];
-          if (!grp || grp.clauseType || !Array.isArray(grp.tokens) || grp.tokens.length < 2) {
-            return [buildNodeFromHierarchyItem(ci)];
-          }
-          const { localChildren, localRoots } = buildLocalDepGraph(grp.tokens);
-          if (localRoots.length < 2) {
-            return [buildNodeFromHierarchyItem(ci)];
-          }
-          const allAttachRightInContainer = localRoots.every(
-            (r) => containerTokenIds.has(r.head_id) && r.head_id > r.id
-          );
-          if (!allAttachRightInContainer) {
-            return [buildNodeFromHierarchyItem(ci)];
-          }
-          return localRoots.map((r) => {
-            const subNode = buildLocalDepSubtree(
-              r,
-              localChildren,
-              false,
-              false,
-              grp.displayRole || grp.role,
-              grp.role,
-              grp.inModClause,
-              grp.grayLevel
-            );
-            const subIdSet = new Set(subNode.tokenIds || [r.id]);
-            subNode.chunkRole = grp.role;
-            subNode.role = grp.role;
-            subNode.displayRoleLabel = grp.displayRole || grp.role;
-            subNode.tokens = grp.tokens.filter((t) => subIdSet.has(t.id));
-            subNode.inModClause = grp.inModClause;
-            subNode.grayLevel = grp.grayLevel;
-            subNode.coordGroup = grp.coordGroup || null;
-            subNode.apposGroup = grp.apposGroup || null;
-            subNode.isAppos = Boolean(grp.isAppos);
-            return subNode;
-          });
-        };
-
-        const childNodes = [];
-        item.children.forEach((ci, idx) => {
-          childNodes.push(...expandLeftPremodIfNeeded(ci, idx));
-        });
-        const collapsedChildren = collapseCoordinatedArgRuns(
-          childNodes,
+      for (let i = headIdx + 1; i < collapsedChildren.length; i++) {
+        const isFinal = i === collapsedChildren.length - 1;
+        combined = mergeTwoNodes(
+          combined,
+          collapsedChildren[i],
+          isFinal ? item.role : "句",
+          isFinal ? item.role : "Phrase",
           item.inModClause,
           item.grayLevel
         );
-        const hasExternalHead = (n) =>
-          Array.isArray(n.tokens) &&
-          n.tokens.some(
-            (t) => t.head_id === t.id || !containerTokenIds.has(t.head_id)
-          );
-
-        let headIdx = -1;
-        if (item.role !== "M") {
-          headIdx = collapsedChildren.findIndex(
-            (n) => n.chunkRole === item.role && hasExternalHead(n)
-          );
-          if (headIdx === -1) {
-            headIdx = collapsedChildren.findIndex((n) => n.chunkRole === item.role);
-          }
-        }
-        if (headIdx === -1) {
-          headIdx = collapsedChildren.findIndex((n) => hasExternalHead(n));
-        }
-        if (headIdx === -1) {
-          headIdx = 0;
-        }
-
-        combined = collapsedChildren[headIdx];
-        for (let i = headIdx - 1; i >= 0; i--) {
-          const isFinal = i === 0 && headIdx === collapsedChildren.length - 1;
-          combined = mergeTwoNodes(
-            collapsedChildren[i],
-            combined,
-            isFinal ? item.role : "句",
-            isFinal ? item.role : "Phrase",
-            item.inModClause,
-            item.grayLevel
-          );
-        }
-        for (let i = headIdx + 1; i < collapsedChildren.length; i++) {
-          const isFinal = i === collapsedChildren.length - 1;
-          combined = mergeTwoNodes(
-            combined,
-            collapsedChildren[i],
-            isFinal ? item.role : "句",
-            isFinal ? item.role : "Phrase",
-            item.inModClause,
-            item.grayLevel
-          );
-        }
-        childNodes.forEach((cn) => {
-          if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
-        });
       }
+      childNodes.forEach((cn) => {
+        if (Array.isArray(cn.tokens)) allChildTokens.push(...cn.tokens);
+      });
     } else {
       const childNodes = item.children.map((ci) => buildNodeFromHierarchyItem(ci));
       combined = buildClauseTreeFromNodes(childNodes, false, item.inModClause, item.grayLevel);

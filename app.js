@@ -78,8 +78,24 @@ const treeEditStatus = document.getElementById("tree-edit-status");
 const treeEditUndoBtn = document.getElementById("tree-edit-undo-btn");
 const treeEditResetBtn = document.getElementById("tree-edit-reset-btn");
 const treeEditExitBtn = document.getElementById("tree-edit-exit-btn");
+const treeEditRoleBar = document.getElementById("tree-edit-role-bar");
+const treeEditRoleTarget = document.getElementById("tree-edit-role-target");
 const treeEditHint = document.getElementById("tree-edit-hint");
 const treeEditError = document.getElementById("tree-edit-error");
+
+const chunkEditModeBtn = document.getElementById("chunk-edit-mode-btn");
+const chunkEditBar = document.getElementById("chunk-edit-bar");
+const chunkEditCount = document.getElementById("chunk-edit-count");
+const chunkEditStatus = document.getElementById("chunk-edit-status");
+const chunkEditUndoBtn = document.getElementById("chunk-edit-undo-btn");
+const chunkEditResetBtn = document.getElementById("chunk-edit-reset-btn");
+const chunkEditExitBtn = document.getElementById("chunk-edit-exit-btn");
+const chunkEditRoleBar = document.getElementById("chunk-edit-role-bar");
+const chunkEditRoleTarget = document.getElementById("chunk-edit-role-target");
+const chunkEditHint = document.getElementById("chunk-edit-hint");
+const chunkEditError = document.getElementById("chunk-edit-error");
+const chunkEditStage = document.getElementById("en-chunks-stage");
+const chunkEditDragSvg = document.getElementById("chunk-edit-drag-svg");
 
 const paragraphNavBar = document.getElementById("paragraph-nav-bar");
 const paragraphPositionBadge = document.getElementById("paragraph-position-badge");
@@ -309,6 +325,7 @@ let treeEditSelectedSource = null;
 let isTreeEditBusy = false;
 let treeEditAbortController = null;
 let treeEditDragState = null;
+let chunkEditDragState = null;
 
 function hasLoadedApiModelsConfig() {
   return Boolean(
@@ -3779,6 +3796,7 @@ function initCrossHighlight() {
   if (chunksContainer) {
     chunksContainer.addEventListener("click", (e) => {
       if (e.target.closest(".chunk-toggle-btn")) return;
+      if (isTreeEditMode) return;
       if (speechPlayer && speechPlayer.isPickMode()) {
         const wordEl = e.target.closest(".speech-word[data-token-id]");
         if (wordEl && chunksContainer.contains(wordEl)) {
@@ -3926,7 +3944,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary, .tool-dock-toggle, .tree-edit-mode-btn, .tree-edit-bar"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary, .tool-dock-toggle, .tree-edit-mode-btn, .tree-edit-bar, .edit-role-bar, .edit-role-btn, .chunk-edit-trigger-wrap"
       )
     ) {
       return;
@@ -4950,7 +4968,7 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   const isAiView = currentChunkAnalysisSource === "ai";
   const isManualView = !isAiView && currentTreeOverrides.length > 0;
   const manualSig = isManualView
-    ? `manual:${currentTreeOverrides.map((o) => `${o.token_id}>${o.head_id}`).join(",")}`
+    ? `manual:${currentTreeOverrides.map((o) => `${o.token_id}>${o.head_id}${o.dep ? `:${o.dep}` : ""}`).join(",")}`
     : "";
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
@@ -5730,6 +5748,9 @@ function switchChunkAnalysisSource(targetSource) {
   if (targetSource === "ai" && !currentAiAnalysis) return;
   if (targetSource === "base" && !currentBaseAnalysis) return;
 
+  if (targetSource === "ai" && isTreeEditMode) {
+    setTreeEditMode(false, { animate: false });
+  }
   clearAiCorrectError();
   currentChunkAnalysisSource = targetSource;
   if (targetSource === "base") {
@@ -5882,9 +5903,11 @@ if (treeAiCorrectBtn) {
   treeAiCorrectBtn.addEventListener("click", () => runAiCorrection("tree"));
 }
 
-// 3.7. 統語ツリーの係り先編集モード（単語・楕円ピルからのドラッグ／タップ直感編集・Undo / Reset）
+// 3.7. 統語ツリー・チャンク共通の編集モード（ドラッグ／タップでの係り先変更・S/V/O/C/M役割変更・Undo / Reset）
 const TREE_EDIT_DEFAULT_HINT =
-  "変更したい単語・フレーズ（楕円）から新しい係り先へ線を引くか、タップ→係り先をタップして繋ぎ変えてください（同じ要素を2回タップでROOT）。";
+  "変更したい単語・フレーズ（楕円）から新しい係り先へ線を引くか、タップ→係り先をタップして繋ぎ変えてください（1タップでS/V/O/C/M変更・同じ要素を2回タップでROOT）。";
+const CHUNK_EDIT_DEFAULT_HINT =
+  "変更したいチャンクから別のチャンクへ線を引くか、タップ→係り先タップで繋ぎ変えてください（1タップでS/V/O/C/Mの役割変更もできます）。";
 
 const TREE_EDIT_HEAD_POS_PRIORITY = {
   VERB: 5,
@@ -5908,20 +5931,28 @@ function abortActiveTreeEdit() {
 }
 
 function showTreeEditError(msg) {
-  if (!treeEditError) return;
-  treeEditError.textContent = msg;
-  treeEditError.classList.remove("hidden");
+  [treeEditError, chunkEditError].forEach((el) => {
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  });
 }
 
 function clearTreeEditError() {
-  if (!treeEditError) return;
-  treeEditError.textContent = "";
-  treeEditError.classList.add("hidden");
+  [treeEditError, chunkEditError].forEach((el) => {
+    if (!el) return;
+    el.textContent = "";
+    el.classList.add("hidden");
+  });
 }
 
-function setTreeEditHint(msg) {
-  if (!treeEditHint) return;
-  treeEditHint.textContent = msg || TREE_EDIT_DEFAULT_HINT;
+function setTreeEditHint(msg, scope = "both") {
+  if ((scope === "both" || scope === "tree") && treeEditHint) {
+    treeEditHint.textContent = msg || TREE_EDIT_DEFAULT_HINT;
+  }
+  if ((scope === "both" || scope === "chunk") && chunkEditHint) {
+    chunkEditHint.textContent = msg || CHUNK_EDIT_DEFAULT_HINT;
+  }
 }
 
 function getCurrentTreeTokens() {
@@ -5994,6 +6025,41 @@ function findTreeEditHitEntity(el, treeContainer) {
   return null;
 }
 
+function getChunkStageAnchorPoint(chunkEl) {
+  if (!chunkEl || !chunkEditStage) return { x: 0, y: 0 };
+  const stageRect = chunkEditStage.getBoundingClientRect();
+  const rect = chunkEl.getBoundingClientRect();
+  return {
+    x: rect.left + rect.width / 2 - stageRect.left,
+    y: rect.top + Math.min(18, rect.height / 2) - stageRect.top
+  };
+}
+
+function findChunkEditHitEntity(el, chunksContainer) {
+  if (!el || !chunksContainer) return null;
+  if (el.closest(".chunk-toggle-btn")) return null;
+
+  const headerHit = el.closest(".chunk-nested-header");
+  const targetEl = headerHit
+    ? headerHit.closest(".chunk-nested[data-hl-ids]")
+    : el.closest(".chunk-hl-item[data-hl-ids]");
+  if (!targetEl || !chunksContainer.contains(targetEl)) return null;
+
+  const tokenIds = parseHlIds(targetEl.dataset.hlIds);
+  if (tokenIds.length === 0) return null;
+
+  const anchor = getChunkStageAnchorPoint(targetEl);
+  return {
+    kind: "chunk",
+    el: targetEl,
+    tokenIds,
+    hlKey: tokenIds.join(","),
+    label: buildTreeEditPhraseLabel(tokenIds, targetEl.textContent.trim()),
+    anchorX: anchor.x,
+    anchorY: anchor.y
+  };
+}
+
 function getTreeEditExternalRoots(tokenIds) {
   const toks = getCurrentTreeTokens();
   const idSet = new Set(tokenIds);
@@ -6045,6 +6111,42 @@ function resolveTreeEditTargetHeadId(entity) {
   return best.id;
 }
 
+function resolveRoleOverrideParentVerbId(sourceId) {
+  const toks = getCurrentTreeTokens();
+  const byId = new Map(toks.filter((t) => t && Number.isInteger(t.id)).map((t) => [t.id, t]));
+  const srcTok = byId.get(sourceId);
+
+  if (srcTok && Number.isInteger(srcTok.head_id) && srcTok.head_id !== sourceId) {
+    const directParent = byId.get(srcTok.head_id);
+    if (directParent && (directParent.pos === "VERB" || directParent.pos === "AUX")) {
+      return directParent.id;
+    }
+    let cur = directParent;
+    let steps = 0;
+    while (cur && steps < toks.length) {
+      if (cur.id !== sourceId && (cur.pos === "VERB" || cur.pos === "AUX")) {
+        return cur.id;
+      }
+      if (!Number.isInteger(cur.head_id) || cur.head_id === cur.id) break;
+      cur = byId.get(cur.head_id);
+      steps += 1;
+    }
+  }
+
+  const rootTok = toks.find((t) => t && t.dep === "ROOT" && t.id !== sourceId);
+  if (rootTok) return rootTok.id;
+
+  const otherVerb = toks.find(
+    (t) => t && t.id !== sourceId && (t.pos === "VERB" || t.pos === "AUX")
+  );
+  if (otherVerb) return otherVerb.id;
+
+  const otherContent = toks.find(
+    (t) => t && t.id !== sourceId && t.pos !== "PUNCT"
+  );
+  return otherContent ? otherContent.id : null;
+}
+
 function canConnectTreeEditEntities(sourceEntity, targetEntity) {
   if (!sourceEntity || !targetEntity) return false;
   if (
@@ -6058,7 +6160,7 @@ function canConnectTreeEditEntities(sourceEntity, targetEntity) {
   if (!Number.isInteger(targetHeadId)) return false;
 
   if (
-    sourceEntity.kind === "node" &&
+    (sourceEntity.kind === "node" || sourceEntity.kind === "chunk") &&
     sourceEntity.tokenIds.includes(targetHeadId)
   ) {
     return false;
@@ -6091,9 +6193,17 @@ function clearTreeEditDragLayer() {
   }
 }
 
+function clearChunkEditDragLayer() {
+  if (chunkEditDragSvg) {
+    chunkEditDragSvg.innerHTML = "";
+  }
+}
+
 function clearTreeEditTargetHighlights() {
   document
-    .querySelectorAll("#en-tree .tree-hl-token.is-edit-target, #en-tree .tree-hl-node.is-edit-target")
+    .querySelectorAll(
+      "#en-tree .tree-hl-token.is-edit-target, #en-tree .tree-hl-node.is-edit-target, #en-chunks .chunk-hl-item.is-edit-target"
+    )
     .forEach((el) => {
       el.classList.remove("is-edit-target");
     });
@@ -6115,6 +6225,12 @@ function applyTreeEditTargetHighlights(targetEntity, treeContainer) {
   }
 }
 
+function applyChunkEditTargetHighlights(targetEntity) {
+  clearTreeEditTargetHighlights();
+  if (!targetEntity || !targetEntity.el) return;
+  targetEntity.el.classList.add("is-edit-target");
+}
+
 function cancelTreeEditDrag() {
   const treeContainer = document.getElementById("en-tree");
   if (treeEditDragState && treeContainer) {
@@ -6128,7 +6244,22 @@ function cancelTreeEditDrag() {
   if (treeContainer) {
     treeContainer.classList.remove("is-edit-dragging");
   }
+
+  const chunksContainer = document.getElementById("en-chunks");
+  if (chunkEditDragState && chunksContainer) {
+    try {
+      if (chunksContainer.hasPointerCapture(chunkEditDragState.pointerId)) {
+        chunksContainer.releasePointerCapture(chunkEditDragState.pointerId);
+      }
+    } catch (_) { }
+  }
+  chunkEditDragState = null;
+  if (chunksContainer) {
+    chunksContainer.classList.remove("is-edit-dragging");
+  }
+
   clearTreeEditDragLayer();
+  clearChunkEditDragLayer();
   clearTreeEditTargetHighlights();
   syncTreeEditOverlay();
   updateTreeEditHint();
@@ -6137,7 +6268,29 @@ function cancelTreeEditDrag() {
 function clearTreeEditSelection() {
   treeEditSelectedSource = null;
   syncTreeEditOverlay();
+  updateTreeEditRoleBar();
   updateTreeEditHint();
+}
+
+function updateTreeEditRoleBar() {
+  const showBar = Boolean(isTreeEditMode && treeEditSelectedSource !== null);
+  const targetText = showBar
+    ? `「${treeEditSelectedSource.label || ""}」の役割を変更:`
+    : "";
+
+  [
+    { bar: treeEditRoleBar, labelEl: treeEditRoleTarget },
+    { bar: chunkEditRoleBar, labelEl: chunkEditRoleTarget }
+  ].forEach(({ bar, labelEl }) => {
+    if (!bar) return;
+    bar.classList.toggle("hidden", !showBar);
+    if (labelEl) {
+      labelEl.textContent = targetText;
+    }
+    bar.querySelectorAll(".edit-role-btn").forEach((btn) => {
+      btn.disabled = isTreeEditBusy || !showBar;
+    });
+  });
 }
 
 function updateTreeEditHint() {
@@ -6145,68 +6298,103 @@ function updateTreeEditHint() {
   if (treeEditSelectedSource !== null) {
     const label = treeEditSelectedSource.label || "";
     setTreeEditHint(
-      `「${label}」を選択中：新しい係り先の単語またはフレーズ（楕円）をタップしてください（もう一度「${label}」をタップでROOT／余白タップで解除）。`
+      `「${label}」を選択中：新しい係り先の単語またはフレーズ（楕円）をタップするか、上の役割ボタンで変更してください（もう一度「${label}」をタップでROOT／余白タップで解除）。`,
+      "tree"
+    );
+    setTreeEditHint(
+      `「${label}」を選択中：新しい係り先のチャンクをタップするか、上の役割ボタン（S/V/O/C/M）で変更してください（同じチャンクまたは余白タップで解除）。`,
+      "chunk"
     );
     return;
   }
-  setTreeEditHint(TREE_EDIT_DEFAULT_HINT);
+  setTreeEditHint(TREE_EDIT_DEFAULT_HINT, "tree");
+  setTreeEditHint(CHUNK_EDIT_DEFAULT_HINT, "chunk");
 }
 
 function syncTreeEditOverlay() {
-  const treeContainer = document.getElementById("en-tree");
-  if (!treeContainer) return;
-
-  treeContainer.classList.toggle("is-edit-mode", isTreeEditMode);
-  treeContainer.classList.toggle("is-edit-busy", isTreeEditMode && isTreeEditBusy);
-
   const overriddenIds = new Set(currentTreeOverrides.map((o) => o.token_id));
   const activeSource =
     treeEditDragState && treeEditDragState.isDragging
       ? treeEditDragState.source
-      : treeEditSelectedSource;
+      : (chunkEditDragState && chunkEditDragState.isDragging
+        ? chunkEditDragState.source
+        : treeEditSelectedSource);
   const activeSourceIdSet = activeSource
     ? new Set(activeSource.tokenIds || [])
     : new Set();
 
-  treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
-    const tid = Number(el.dataset.tokenId);
-    el.classList.toggle("is-edit-overridden", isTreeEditMode && overriddenIds.has(tid));
-    el.classList.toggle("is-edit-source", isTreeEditMode && activeSourceIdSet.has(tid));
-  });
+  const treeContainer = document.getElementById("en-tree");
+  if (treeContainer) {
+    treeContainer.classList.toggle("is-edit-mode", isTreeEditMode);
+    treeContainer.classList.toggle("is-edit-busy", isTreeEditMode && isTreeEditBusy);
 
-  treeContainer.querySelectorAll(".tree-hl-node[data-hl-ids]").forEach((el) => {
-    const isMatchedNode =
-      isTreeEditMode &&
-      activeSource &&
-      activeSource.kind === "node" &&
-      el.dataset.hlIds === activeSource.hlKey;
-    el.classList.toggle("is-edit-source", Boolean(isMatchedNode));
-  });
+    treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
+      const tid = Number(el.dataset.tokenId);
+      el.classList.toggle("is-edit-overridden", isTreeEditMode && overriddenIds.has(tid));
+      el.classList.toggle("is-edit-source", isTreeEditMode && activeSourceIdSet.has(tid));
+    });
+
+    treeContainer.querySelectorAll(".tree-hl-node[data-hl-ids]").forEach((el) => {
+      const isMatchedNode =
+        isTreeEditMode &&
+        activeSource &&
+        activeSource.kind === "node" &&
+        el.dataset.hlIds === activeSource.hlKey;
+      el.classList.toggle("is-edit-source", Boolean(isMatchedNode));
+    });
+  }
+
+  const chunksContainer = document.getElementById("en-chunks");
+  if (chunksContainer) {
+    chunksContainer.classList.toggle("is-edit-mode", isTreeEditMode);
+    chunksContainer.classList.toggle("is-edit-busy", isTreeEditMode && isTreeEditBusy);
+
+    chunksContainer.querySelectorAll(".chunk-hl-item[data-hl-ids]").forEach((el) => {
+      const elIds = parseHlIds(el.dataset.hlIds);
+      const elKey = elIds.join(",");
+      const isMatchedSource =
+        isTreeEditMode &&
+        activeSource &&
+        elKey &&
+        elKey === activeSource.hlKey;
+      const isOverriddenChunk =
+        isTreeEditMode &&
+        elIds.length > 0 &&
+        getTreeEditExternalRoots(elIds).some((t) => overriddenIds.has(t.id));
+      el.classList.toggle("is-edit-source", Boolean(isMatchedSource));
+      el.classList.toggle("is-edit-overridden", Boolean(isOverriddenChunk));
+    });
+  }
 }
 
 function updateTreeEditUi() {
   const actionCount = getTreeEditActionCount();
   const hasOverrides = actionCount > 0;
-  if (treeEditModeBtn) {
-    treeEditModeBtn.classList.toggle("is-active", isTreeEditMode);
-    treeEditModeBtn.setAttribute("aria-pressed", String(isTreeEditMode));
-    treeEditModeBtn.disabled = !currentBaseAnalysis || !currentBaseAnalysis.text;
-  }
-  if (treeEditCount) {
-    treeEditCount.textContent = `手動変更: ${actionCount}件`;
-  }
-  if (treeEditStatus) {
-    treeEditStatus.classList.toggle("hidden", !isTreeEditBusy);
-  }
-  if (treeEditUndoBtn) {
-    treeEditUndoBtn.disabled = isTreeEditBusy || !hasOverrides;
-  }
-  if (treeEditResetBtn) {
-    treeEditResetBtn.disabled = isTreeEditBusy || !hasOverrides;
-  }
-  if (treeEditExitBtn) {
-    treeEditExitBtn.disabled = isTreeEditBusy;
-  }
+  const hasAnalysis = Boolean(currentBaseAnalysis && currentBaseAnalysis.text);
+
+  [treeEditModeBtn, chunkEditModeBtn].forEach((btn) => {
+    if (!btn) return;
+    btn.classList.toggle("is-active", isTreeEditMode);
+    btn.setAttribute("aria-pressed", String(isTreeEditMode));
+    btn.disabled = !hasAnalysis;
+  });
+  [treeEditCount, chunkEditCount].forEach((el) => {
+    if (el) el.textContent = `手動変更: ${actionCount}件`;
+  });
+  [treeEditStatus, chunkEditStatus].forEach((el) => {
+    if (el) el.classList.toggle("hidden", !isTreeEditBusy);
+  });
+  [treeEditUndoBtn, chunkEditUndoBtn].forEach((btn) => {
+    if (btn) btn.disabled = isTreeEditBusy || !hasOverrides;
+  });
+  [treeEditResetBtn, chunkEditResetBtn].forEach((btn) => {
+    if (btn) btn.disabled = isTreeEditBusy || !hasOverrides;
+  });
+  [treeEditExitBtn, chunkEditExitBtn].forEach((btn) => {
+    if (btn) btn.disabled = isTreeEditBusy;
+  });
+
+  updateTreeEditRoleBar();
   syncTreeEditOverlay();
   updateTreeEditHint();
 }
@@ -6239,6 +6427,9 @@ function setTreeEditMode(active, options = {}) {
     if (treeEditBar) {
       setSmoothCollapseOpen(treeEditBar, true, { animate });
     }
+    if (chunkEditBar) {
+      setSmoothCollapseOpen(chunkEditBar, true, { animate });
+    }
     updateTreeEditUi();
   } else {
     cancelTreeEditDrag();
@@ -6247,6 +6438,9 @@ function setTreeEditMode(active, options = {}) {
     clearTreeEditError();
     if (treeEditBar) {
       setSmoothCollapseOpen(treeEditBar, false, { animate });
+    }
+    if (chunkEditBar) {
+      setSmoothCollapseOpen(chunkEditBar, false, { animate });
     }
     updateTreeEditUi();
   }
@@ -6262,6 +6456,9 @@ function resetTreeEditState() {
   clearTreeEditError();
   if (treeEditBar) {
     setSmoothCollapseOpen(treeEditBar, false, { animate: false });
+  }
+  if (chunkEditBar) {
+    setSmoothCollapseOpen(chunkEditBar, false, { animate: false });
   }
   updateTreeEditUi();
 }
@@ -6289,14 +6486,11 @@ function clientToTreeSvgPoint(svgEl, clientX, clientY) {
   };
 }
 
-function drawTreeEditDragArrow(svgEl, startX, startY, endX, endY, isValidTarget) {
-  const layer = svgEl ? svgEl.querySelector(".tree-edit-drag-layer") : null;
-  if (!layer) return;
-
+function buildDragArrowSvgMarkup(startX, startY, endX, endY, isValidTarget, minCtrlY = 12) {
   const midX = (startX + endX) / 2;
   const dist = Math.hypot(endX - startX, endY - startY);
   const arch = Math.min(110, Math.max(36, dist * 0.28));
-  const ctrlY = Math.max(12, Math.min(startY, endY) - arch);
+  const ctrlY = Math.max(minCtrlY, Math.min(startY, endY) - arch);
 
   const tx = endX - midX;
   const ty = endY - ctrlY;
@@ -6312,10 +6506,33 @@ function drawTreeEditDragArrow(svgEl, startX, startY, endX, endY, isValidTarget)
   const points = `${endX},${endY} ${baseX + perpX},${baseY + perpY} ${baseX - perpX},${baseY - perpY}`;
   const validCls = isValidTarget ? " is-valid-target" : "";
 
-  layer.innerHTML =
+  return (
     `<path class="tree-edit-drag-path${validCls}" d="M ${startX} ${startY} Q ${midX} ${ctrlY} ${endX} ${endY}" />` +
     `<circle class="tree-edit-drag-dot" cx="${startX}" cy="${startY}" r="4.5" />` +
-    `<polygon class="tree-edit-drag-head${validCls}" points="${points}" />`;
+    `<polygon class="tree-edit-drag-head${validCls}" points="${points}" />`
+  );
+}
+
+function drawTreeEditDragArrow(svgEl, startX, startY, endX, endY, isValidTarget) {
+  const layer = svgEl ? svgEl.querySelector(".tree-edit-drag-layer") : null;
+  if (!layer) return;
+  layer.innerHTML = buildDragArrowSvgMarkup(startX, startY, endX, endY, isValidTarget, 12);
+}
+
+function drawChunkEditDragArrow(startX, startY, endX, endY, isValidTarget) {
+  if (!chunkEditDragSvg || !chunkEditStage) return;
+  const stageRect = chunkEditStage.getBoundingClientRect();
+  const w = Math.max(1, Math.round(stageRect.width));
+  const h = Math.max(1, Math.round(stageRect.height));
+  chunkEditDragSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  chunkEditDragSvg.innerHTML = buildDragArrowSvgMarkup(
+    startX,
+    startY,
+    endX,
+    endY,
+    isValidTarget,
+    -28
+  );
 }
 
 async function applyTreeOverrides(nextOverrides) {
@@ -6325,12 +6542,18 @@ async function applyTreeOverrides(nextOverrides) {
     ? nextOverrides.map((o) => ({
       token_id: o.token_id,
       head_id: o.head_id,
+      ...(o.dep ? { dep: o.dep } : {}),
+      ...(o.pos ? { pos: o.pos } : {}),
+      ...(o.tag ? { tag: o.tag } : {}),
       ...(o.batchId !== undefined ? { batchId: o.batchId } : {})
     }))
     : [];
   const sanitized = preserved.map((o) => ({
     token_id: o.token_id,
-    head_id: o.head_id
+    head_id: o.head_id,
+    ...(o.dep ? { dep: o.dep } : {}),
+    ...(o.pos ? { pos: o.pos } : {}),
+    ...(o.tag ? { tag: o.tag } : {})
   }));
 
   if (sanitized.length === 0 && currentOriginalBaseAnalysis) {
@@ -6388,7 +6611,7 @@ async function applyTreeOverrides(nextOverrides) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       throw new Error(
-        data.detail || `係り先の反映に失敗しました (Status: ${response.status})`
+        data.detail || `変更の反映に失敗しました (Status: ${response.status})`
       );
     }
 
@@ -6421,7 +6644,7 @@ async function applyTreeOverrides(nextOverrides) {
     }
     if (currentBaseAnalysis && currentBaseAnalysis.text === targetText) {
       showTreeEditError(
-        err.message || "係り先の反映に失敗しました。通信状況を確認して再度お試しください。"
+        err.message || "変更の反映に失敗しました。通信状況を確認して再度お試しください。"
       );
     }
   } finally {
@@ -6455,9 +6678,7 @@ function applyTreeDependencyOverrides(sourceHeadIds, targetHeadId) {
   });
 
   if (changedSourceIds.length === 0) {
-    treeEditSelectedSource = null;
-    syncTreeEditOverlay();
-    updateTreeEditHint();
+    clearTreeEditSelection();
     return;
   }
 
@@ -6473,11 +6694,54 @@ function applyTreeDependencyOverrides(sourceHeadIds, targetHeadId) {
   applyTreeOverrides(nextOverrides);
 }
 
+function applyTreeRoleOverride(entity, roleCode) {
+  if (!entity || !roleCode || isTreeEditBusy) return;
+  const code = String(roleCode).trim().toUpperCase();
+  const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  if (code === "V") {
+    const rootId = resolveTreeEditTargetHeadId(entity);
+    if (!Number.isInteger(rootId)) return;
+    const nextOverrides = [
+      ...currentTreeOverrides,
+      {
+        token_id: rootId,
+        head_id: rootId,
+        dep: "ROLE:V",
+        batchId
+      }
+    ];
+    applyTreeOverrides(nextOverrides);
+    return;
+  }
+
+  const sourceHeadIds = resolveTreeEditSourceHeadIds(entity);
+  if (sourceHeadIds.length === 0) return;
+
+  const newEntries = [];
+  sourceHeadIds.forEach((sourceId) => {
+    const parentVerbId = resolveRoleOverrideParentVerbId(sourceId);
+    if (Number.isInteger(parentVerbId) && parentVerbId !== sourceId) {
+      newEntries.push({
+        token_id: sourceId,
+        head_id: parentVerbId,
+        dep: `ROLE:${code}`,
+        batchId
+      });
+    }
+  });
+
+  if (newEntries.length === 0) {
+    clearTreeEditSelection();
+    return;
+  }
+
+  applyTreeOverrides([...currentTreeOverrides, ...newEntries]);
+}
+
 function connectTreeEditEntities(sourceEntity, targetEntity) {
   if (!canConnectTreeEditEntities(sourceEntity, targetEntity)) {
-    treeEditSelectedSource = null;
-    syncTreeEditOverlay();
-    updateTreeEditHint();
+    clearTreeEditSelection();
     return;
   }
   const targetHeadId = resolveTreeEditTargetHeadId(targetEntity);
@@ -6487,195 +6751,382 @@ function connectTreeEditEntities(sourceEntity, targetEntity) {
   applyTreeDependencyOverrides(sourceHeadIds, targetHeadId);
 }
 
+function undoLastTreeEditAction() {
+  if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
+  const lastBatchId = currentTreeOverrides[currentTreeOverrides.length - 1].batchId;
+  const nextOverrides =
+    lastBatchId !== undefined
+      ? currentTreeOverrides.filter((o) => o.batchId !== lastBatchId)
+      : currentTreeOverrides.slice(0, -1);
+  applyTreeOverrides(nextOverrides);
+}
+
 function initTreeEditControls() {
-  if (treeEditModeBtn) {
-    treeEditModeBtn.addEventListener("click", () => {
-      setTreeEditMode(!isTreeEditMode);
+  [treeEditModeBtn, chunkEditModeBtn].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        setTreeEditMode(!isTreeEditMode);
+      });
+    }
+  });
+  [treeEditExitBtn, chunkEditExitBtn].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        setTreeEditMode(false);
+      });
+    }
+  });
+  [treeEditUndoBtn, chunkEditUndoBtn].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", undoLastTreeEditAction);
+    }
+  });
+  [treeEditResetBtn, chunkEditResetBtn].forEach((btn) => {
+    if (btn) {
+      btn.addEventListener("click", () => {
+        if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
+        applyTreeOverrides([]);
+      });
+    }
+  });
+
+  [treeEditRoleBar, chunkEditRoleBar].forEach((bar) => {
+    if (!bar) return;
+    bar.addEventListener("click", (e) => {
+      const btn = e.target.closest(".edit-role-btn[data-edit-role]");
+      if (!btn || !bar.contains(btn)) return;
+      if (!isTreeEditMode || isTreeEditBusy || !treeEditSelectedSource) return;
+      const roleCode = btn.dataset.editRole;
+      if (roleCode) {
+        applyTreeRoleOverride(treeEditSelectedSource, roleCode);
+      }
     });
-  }
-  if (treeEditExitBtn) {
-    treeEditExitBtn.addEventListener("click", () => {
-      setTreeEditMode(false);
-    });
-  }
-  if (treeEditUndoBtn) {
-    treeEditUndoBtn.addEventListener("click", () => {
-      if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
-      const lastBatchId = currentTreeOverrides[currentTreeOverrides.length - 1].batchId;
-      const nextOverrides =
-        lastBatchId !== undefined
-          ? currentTreeOverrides.filter((o) => o.batchId !== lastBatchId)
-          : currentTreeOverrides.slice(0, -1);
-      applyTreeOverrides(nextOverrides);
-    });
-  }
-  if (treeEditResetBtn) {
-    treeEditResetBtn.addEventListener("click", () => {
-      if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
-      applyTreeOverrides([]);
-    });
-  }
+  });
 
   const treeContainer = document.getElementById("en-tree");
-  if (!treeContainer) return;
+  if (treeContainer) {
+    let emptyTapStart = null;
 
-  let emptyTapStart = null;
+    treeContainer.addEventListener("pointerdown", (e) => {
+      if (!isTreeEditMode || isTreeEditBusy) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
 
-  treeContainer.addEventListener("pointerdown", (e) => {
-    if (!isTreeEditMode || isTreeEditBusy) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+      const hitEntity = findTreeEditHitEntity(e.target, treeContainer);
+      if (!hitEntity) {
+        emptyTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
 
-    const hitEntity = findTreeEditHitEntity(e.target, treeContainer);
-    if (!hitEntity) {
-      emptyTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-      return;
-    }
-
-    emptyTapStart = null;
-    e.preventDefault();
-
-    treeEditDragState = {
-      pointerId: e.pointerId,
-      source: hitEntity,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      isDragging: false,
-      hoverTargetKey: null
-    };
-
-    try {
-      treeContainer.setPointerCapture(e.pointerId);
-    } catch (_) { }
-  });
-
-  treeContainer.addEventListener("pointermove", (e) => {
-    if (!treeEditDragState || e.pointerId !== treeEditDragState.pointerId) return;
-
-    const dist = Math.hypot(
-      e.clientX - treeEditDragState.startClientX,
-      e.clientY - treeEditDragState.startClientY
-    );
-    if (!treeEditDragState.isDragging && dist >= 8) {
-      treeEditDragState.isDragging = true;
-      treeContainer.classList.add("is-edit-dragging");
-      syncTreeEditOverlay();
-    }
-
-    if (!treeEditDragState.isDragging) return;
-    e.preventDefault();
-
-    const svgEl = treeContainer.querySelector("svg");
-    if (!svgEl) return;
-
-    const source = treeEditDragState.source;
-    const hitEl = document.elementFromPoint(e.clientX, e.clientY);
-    const targetEntity = findTreeEditHitEntity(hitEl, treeContainer);
-    const isValidTarget = canConnectTreeEditEntities(source, targetEntity);
-    const nextHoverKey = isValidTarget
-      ? `${targetEntity.kind}:${targetEntity.hlKey}`
-      : null;
-
-    if (treeEditDragState.hoverTargetKey !== nextHoverKey) {
-      treeEditDragState.hoverTargetKey = nextHoverKey;
-      applyTreeEditTargetHighlights(isValidTarget ? targetEntity : null, treeContainer);
-    }
-
-    let endPoint;
-    if (isValidTarget && targetEntity) {
-      endPoint = { x: targetEntity.anchorX, y: targetEntity.anchorY };
-      setTreeEditHint(
-        `「${source.label}」の係り先を「${targetEntity.label}」に変更します（離して確定）。`
-      );
-    } else {
-      endPoint = clientToTreeSvgPoint(svgEl, e.clientX, e.clientY);
-      setTreeEditHint(
-        `「${source.label}」を新しい係り先の単語またはフレーズ（楕円）までドラッグして離してください。`
-      );
-    }
-
-    drawTreeEditDragArrow(
-      svgEl,
-      source.anchorX,
-      source.anchorY,
-      endPoint.x,
-      endPoint.y,
-      isValidTarget
-    );
-  });
-
-  function finishTreeEditPointer(e, canceled = false) {
-    if (emptyTapStart && e.pointerId === emptyTapStart.pointerId) {
-      const moved = Math.hypot(e.clientX - emptyTapStart.x, e.clientY - emptyTapStart.y);
       emptyTapStart = null;
-      if (!canceled && moved < 6 && treeEditSelectedSource !== null) {
-        clearTreeEditSelection();
+      e.preventDefault();
+
+      treeEditDragState = {
+        pointerId: e.pointerId,
+        source: hitEntity,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        isDragging: false,
+        hoverTargetKey: null
+      };
+
+      try {
+        treeContainer.setPointerCapture(e.pointerId);
+      } catch (_) { }
+    });
+
+    treeContainer.addEventListener("pointermove", (e) => {
+      if (!treeEditDragState || e.pointerId !== treeEditDragState.pointerId) return;
+
+      const dist = Math.hypot(
+        e.clientX - treeEditDragState.startClientX,
+        e.clientY - treeEditDragState.startClientY
+      );
+      if (!treeEditDragState.isDragging && dist >= 8) {
+        treeEditDragState.isDragging = true;
+        treeContainer.classList.add("is-edit-dragging");
+        syncTreeEditOverlay();
       }
-      return;
-    }
 
-    if (!treeEditDragState || e.pointerId !== treeEditDragState.pointerId) return;
+      if (!treeEditDragState.isDragging) return;
+      e.preventDefault();
 
-    const state = treeEditDragState;
-    try {
-      if (treeContainer.hasPointerCapture(e.pointerId)) {
-        treeContainer.releasePointerCapture(e.pointerId);
-      }
-    } catch (_) { }
+      const svgEl = treeContainer.querySelector("svg");
+      if (!svgEl) return;
 
-    treeEditDragState = null;
-    treeContainer.classList.remove("is-edit-dragging");
-    clearTreeEditDragLayer();
-    clearTreeEditTargetHighlights();
-
-    if (canceled) {
-      syncTreeEditOverlay();
-      updateTreeEditHint();
-      return;
-    }
-
-    if (state.isDragging) {
+      const source = treeEditDragState.source;
       const hitEl = document.elementFromPoint(e.clientX, e.clientY);
       const targetEntity = findTreeEditHitEntity(hitEl, treeContainer);
-      if (canConnectTreeEditEntities(state.source, targetEntity)) {
-        connectTreeEditEntities(state.source, targetEntity);
+      const isValidTarget = canConnectTreeEditEntities(source, targetEntity);
+      const nextHoverKey = isValidTarget
+        ? `${targetEntity.kind}:${targetEntity.hlKey}`
+        : null;
+
+      if (treeEditDragState.hoverTargetKey !== nextHoverKey) {
+        treeEditDragState.hoverTargetKey = nextHoverKey;
+        applyTreeEditTargetHighlights(isValidTarget ? targetEntity : null, treeContainer);
+      }
+
+      let endPoint;
+      if (isValidTarget && targetEntity) {
+        endPoint = { x: targetEntity.anchorX, y: targetEntity.anchorY };
+        setTreeEditHint(
+          `「${source.label}」の係り先を「${targetEntity.label}」に変更します（離して確定）。`,
+          "tree"
+        );
       } else {
+        endPoint = clientToTreeSvgPoint(svgEl, e.clientX, e.clientY);
+        setTreeEditHint(
+          `「${source.label}」を新しい係り先の単語またはフレーズ（楕円）までドラッグして離してください。`,
+          "tree"
+        );
+      }
+
+      drawTreeEditDragArrow(
+        svgEl,
+        source.anchorX,
+        source.anchorY,
+        endPoint.x,
+        endPoint.y,
+        isValidTarget
+      );
+    });
+
+    function finishTreeEditPointer(e, canceled = false) {
+      if (emptyTapStart && e.pointerId === emptyTapStart.pointerId) {
+        const moved = Math.hypot(e.clientX - emptyTapStart.x, e.clientY - emptyTapStart.y);
+        emptyTapStart = null;
+        if (!canceled && moved < 6 && treeEditSelectedSource !== null) {
+          clearTreeEditSelection();
+        }
+        return;
+      }
+
+      if (!treeEditDragState || e.pointerId !== treeEditDragState.pointerId) return;
+
+      const state = treeEditDragState;
+      try {
+        if (treeContainer.hasPointerCapture(e.pointerId)) {
+          treeContainer.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) { }
+
+      treeEditDragState = null;
+      treeContainer.classList.remove("is-edit-dragging");
+      clearTreeEditDragLayer();
+      clearTreeEditTargetHighlights();
+
+      if (canceled) {
         syncTreeEditOverlay();
+        updateTreeEditRoleBar();
+        updateTreeEditHint();
+        return;
+      }
+
+      if (state.isDragging) {
+        const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+        const targetEntity = findTreeEditHitEntity(hitEl, treeContainer);
+        if (canConnectTreeEditEntities(state.source, targetEntity)) {
+          connectTreeEditEntities(state.source, targetEntity);
+        } else {
+          syncTreeEditOverlay();
+          updateTreeEditRoleBar();
+          updateTreeEditHint();
+        }
+        return;
+      }
+
+      // タップ操作（1回目：移動元を選択 / 2回目：係り先確定 / 同じ要素を2回：ROOT）
+      const tapped = state.source;
+      if (treeEditSelectedSource === null) {
+        treeEditSelectedSource = tapped;
+        syncTreeEditOverlay();
+        updateTreeEditRoleBar();
+        updateTreeEditHint();
+      } else if (
+        treeEditSelectedSource.kind === tapped.kind &&
+        treeEditSelectedSource.hlKey === tapped.hlKey
+      ) {
+        const rootId = resolveTreeEditTargetHeadId(tapped);
+        treeEditSelectedSource = null;
+        updateTreeEditRoleBar();
+        if (Number.isInteger(rootId)) {
+          applyTreeDependencyOverrides([rootId], rootId);
+        } else {
+          syncTreeEditOverlay();
+          updateTreeEditHint();
+        }
+      } else if (canConnectTreeEditEntities(treeEditSelectedSource, tapped)) {
+        const source = treeEditSelectedSource;
+        treeEditSelectedSource = null;
+        updateTreeEditRoleBar();
+        connectTreeEditEntities(source, tapped);
+      } else {
+        treeEditSelectedSource = tapped;
+        syncTreeEditOverlay();
+        updateTreeEditRoleBar();
         updateTreeEditHint();
       }
-      return;
     }
 
-    // タップ操作（1回目：移動元を選択 / 2回目：係り先確定 / 同じ要素を2回：ROOT）
-    const tapped = state.source;
-    if (treeEditSelectedSource === null) {
-      treeEditSelectedSource = tapped;
-      syncTreeEditOverlay();
-      updateTreeEditHint();
-    } else if (
-      treeEditSelectedSource.kind === tapped.kind &&
-      treeEditSelectedSource.hlKey === tapped.hlKey
-    ) {
-      const rootId = resolveTreeEditTargetHeadId(tapped);
-      treeEditSelectedSource = null;
-      if (Number.isInteger(rootId)) {
-        applyTreeDependencyOverrides([rootId], rootId);
-      } else {
-        syncTreeEditOverlay();
-        updateTreeEditHint();
-      }
-    } else if (canConnectTreeEditEntities(treeEditSelectedSource, tapped)) {
-      const source = treeEditSelectedSource;
-      treeEditSelectedSource = null;
-      connectTreeEditEntities(source, tapped);
-    } else {
-      treeEditSelectedSource = tapped;
-      syncTreeEditOverlay();
-      updateTreeEditHint();
-    }
+    treeContainer.addEventListener("pointerup", (e) => finishTreeEditPointer(e, false));
+    treeContainer.addEventListener("pointercancel", (e) => finishTreeEditPointer(e, true));
   }
 
-  treeContainer.addEventListener("pointerup", (e) => finishTreeEditPointer(e, false));
-  treeContainer.addEventListener("pointercancel", (e) => finishTreeEditPointer(e, true));
+  const chunksContainer = document.getElementById("en-chunks");
+  if (chunksContainer) {
+    let emptyChunkTapStart = null;
+
+    chunksContainer.addEventListener("pointerdown", (e) => {
+      if (!isTreeEditMode || isTreeEditBusy) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest(".chunk-toggle-btn")) return;
+
+      const hitEntity = findChunkEditHitEntity(e.target, chunksContainer);
+      if (!hitEntity) {
+        emptyChunkTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      emptyChunkTapStart = null;
+      e.preventDefault();
+
+      chunkEditDragState = {
+        pointerId: e.pointerId,
+        source: hitEntity,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        isDragging: false,
+        hoverTargetKey: null
+      };
+
+      try {
+        chunksContainer.setPointerCapture(e.pointerId);
+      } catch (_) { }
+    });
+
+    chunksContainer.addEventListener("pointermove", (e) => {
+      if (!chunkEditDragState || e.pointerId !== chunkEditDragState.pointerId) return;
+
+      const dist = Math.hypot(
+        e.clientX - chunkEditDragState.startClientX,
+        e.clientY - chunkEditDragState.startClientY
+      );
+      if (!chunkEditDragState.isDragging && dist >= 8) {
+        chunkEditDragState.isDragging = true;
+        chunksContainer.classList.add("is-edit-dragging");
+        syncTreeEditOverlay();
+      }
+
+      if (!chunkEditDragState.isDragging) return;
+      e.preventDefault();
+      if (!chunkEditStage) return;
+
+      const source = chunkEditDragState.source;
+      const startPt = getChunkStageAnchorPoint(source.el);
+      const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+      const targetEntity = findChunkEditHitEntity(hitEl, chunksContainer);
+      const isValidTarget = canConnectTreeEditEntities(source, targetEntity);
+      const nextHoverKey = isValidTarget ? targetEntity.hlKey : null;
+
+      if (chunkEditDragState.hoverTargetKey !== nextHoverKey) {
+        chunkEditDragState.hoverTargetKey = nextHoverKey;
+        applyChunkEditTargetHighlights(isValidTarget ? targetEntity : null);
+      }
+
+      let endPt;
+      if (isValidTarget && targetEntity) {
+        endPt = getChunkStageAnchorPoint(targetEntity.el);
+        setTreeEditHint(
+          `「${source.label}」の係り先を「${targetEntity.label}」に変更します（離して確定）。`,
+          "chunk"
+        );
+      } else {
+        const stageRect = chunkEditStage.getBoundingClientRect();
+        endPt = {
+          x: e.clientX - stageRect.left,
+          y: e.clientY - stageRect.top
+        };
+        setTreeEditHint(
+          `「${source.label}」を新しい係り先のチャンクまでドラッグして離してください。`,
+          "chunk"
+        );
+      }
+
+      drawChunkEditDragArrow(startPt.x, startPt.y, endPt.x, endPt.y, isValidTarget);
+    });
+
+    function finishChunkEditPointer(e, canceled = false) {
+      if (emptyChunkTapStart && e.pointerId === emptyChunkTapStart.pointerId) {
+        const moved = Math.hypot(
+          e.clientX - emptyChunkTapStart.x,
+          e.clientY - emptyChunkTapStart.y
+        );
+        emptyChunkTapStart = null;
+        if (!canceled && moved < 6 && treeEditSelectedSource !== null) {
+          clearTreeEditSelection();
+        }
+        return;
+      }
+
+      if (!chunkEditDragState || e.pointerId !== chunkEditDragState.pointerId) return;
+
+      const state = chunkEditDragState;
+      try {
+        if (chunksContainer.hasPointerCapture(e.pointerId)) {
+          chunksContainer.releasePointerCapture(e.pointerId);
+        }
+      } catch (_) { }
+
+      chunkEditDragState = null;
+      chunksContainer.classList.remove("is-edit-dragging");
+      clearChunkEditDragLayer();
+      clearTreeEditTargetHighlights();
+
+      if (canceled) {
+        syncTreeEditOverlay();
+        updateTreeEditRoleBar();
+        updateTreeEditHint();
+        return;
+      }
+
+      if (state.isDragging) {
+        const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+        const targetEntity = findChunkEditHitEntity(hitEl, chunksContainer);
+        if (canConnectTreeEditEntities(state.source, targetEntity)) {
+          connectTreeEditEntities(state.source, targetEntity);
+        } else {
+          syncTreeEditOverlay();
+          updateTreeEditRoleBar();
+          updateTreeEditHint();
+        }
+        return;
+      }
+
+      // チャンクのタップ操作（1回目：選択＆役割変更バー表示 / 2回目：別チャンクへ接続・同じチャンクなら選択解除）
+      const tapped = state.source;
+      if (treeEditSelectedSource === null) {
+        treeEditSelectedSource = tapped;
+        syncTreeEditOverlay();
+        updateTreeEditRoleBar();
+        updateTreeEditHint();
+      } else if (treeEditSelectedSource.hlKey === tapped.hlKey) {
+        clearTreeEditSelection();
+      } else if (canConnectTreeEditEntities(treeEditSelectedSource, tapped)) {
+        const source = treeEditSelectedSource;
+        treeEditSelectedSource = null;
+        updateTreeEditRoleBar();
+        connectTreeEditEntities(source, tapped);
+      } else {
+        treeEditSelectedSource = tapped;
+        syncTreeEditOverlay();
+        updateTreeEditRoleBar();
+        updateTreeEditHint();
+      }
+    }
+
+    chunksContainer.addEventListener("pointerup", (e) => finishChunkEditPointer(e, false));
+    chunksContainer.addEventListener("pointercancel", (e) => finishChunkEditPointer(e, true));
+  }
 }
 
 initTreeEditControls();
@@ -7055,6 +7506,7 @@ function renderEnglishInterpretation(viewData, fullText, interpretationLabel = "
     clearCrossHighlight();
   }
   applySpeechStartAnchor(activeSpeechStartTokenId);
+  syncTreeEditOverlay();
 }
 
 function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
