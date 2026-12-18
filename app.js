@@ -6022,7 +6022,7 @@ const TREE_EDIT_DEP_GROUPS = [
   }
 ];
 
-function getTreeEditDetailPanels() {
+function getEditDetailPanels() {
   return [
     {
       toggleBtn: treeEditDetailToggleBtn,
