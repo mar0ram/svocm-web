@@ -16,6 +16,7 @@
 .tree-ai-trigger-wrap {
     display: inline-flex;
     align-items: center;
+    gap: 4px;
     padding: 3px;
     background: var(--bg-subtle);
     border: 1px solid var(--border-light);
@@ -23,7 +24,8 @@
     flex-shrink: 0;
 }
 
-.secondary-btn.tree-ai-correct-btn {
+.secondary-btn.tree-ai-correct-btn,
+.secondary-btn.tree-edit-mode-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -38,10 +40,29 @@
     white-space: nowrap;
 }
 
-.secondary-btn.tree-ai-correct-btn .btn-icon {
+.secondary-btn.tree-ai-correct-btn .btn-icon,
+.secondary-btn.tree-edit-mode-btn .btn-icon {
     width: 13px;
     height: 13px;
     flex-shrink: 0;
+}
+
+.secondary-btn.tree-edit-mode-btn.is-active {
+    background: linear-gradient(180deg, #f8fdfc 0%, #e6f5f4 100%);
+    border-color: #2b7a78;
+    color: #115e59;
+    box-shadow:
+        0 0 0 1px rgba(43, 122, 120, 0.2),
+        0 0 10px rgba(43, 122, 120, 0.16),
+        inset 0 0 6px rgba(204, 236, 234, 0.55);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .secondary-btn.tree-edit-mode-btn.is-active:hover:not(:disabled) {
+        background: linear-gradient(180deg, #ffffff 0%, #dbf1ef 100%);
+        border-color: #1f6462;
+        color: #0f4c49;
+    }
 }
 
 .tree-header-toolbar {
@@ -197,7 +218,8 @@ body.tree-fullscreen-open {
 
 .tree-card.is-fullscreen .ai-correct-note-collapse,
 .tree-card.is-fullscreen .ai-correct-loading,
-.tree-card.is-fullscreen .ai-correct-error-box {
+.tree-card.is-fullscreen .ai-correct-error-box,
+.tree-card.is-fullscreen .tree-edit-collapse {
     flex-shrink: 0;
 }
 
@@ -218,6 +240,211 @@ body.tree-fullscreen-open {
 .tree-card.is-fullscreen .tree-footer-controls {
     flex-shrink: 0;
     margin-top: 10px;
+}
+
+/* 統語ツリーの係り先編集モード */
+.tree-edit-collapse.is-open {
+    margin-bottom: 12px;
+}
+
+.tree-edit-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px;
+    background: #f3faf9;
+    border: 1px solid #99d5d2;
+    border-radius: var(--radius-md);
+}
+
+.tree-edit-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.tree-edit-status-group {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.tree-edit-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #2b7a78;
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tree-edit-count {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #115e59;
+    white-space: nowrap;
+}
+
+.tree-edit-status {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #0f766e;
+    white-space: nowrap;
+}
+
+.tree-edit-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.secondary-btn.tree-edit-action-btn {
+    padding: 5px 11px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+}
+
+.tree-edit-hint {
+    margin: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.5;
+    color: #1f4f4d;
+}
+
+.tree-edit-error-box {
+    margin: 2px 0 0;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+}
+
+.tree-container.is-edit-mode {
+    border-color: #2b7a78;
+    background: #fbfefd;
+    box-shadow: inset 0 0 0 1px rgba(43, 122, 120, 0.16);
+    cursor: default;
+}
+
+.tree-container.is-edit-mode.is-edit-dragging {
+    touch-action: none;
+    cursor: crosshair;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.tree-container.is-edit-mode.is-edit-busy {
+    opacity: 0.68;
+    pointer-events: none;
+}
+
+.tree-container.is-edit-mode .tree-hl-token,
+.tree-container.is-edit-mode .tree-hl-node:not([data-node-role="Sentence"]) {
+    cursor: grab;
+    touch-action: none;
+}
+
+.tree-container.is-edit-mode .tree-hl-node[data-node-role="Sentence"] {
+    cursor: default;
+}
+
+.tree-container.is-edit-mode.is-edit-dragging .tree-hl-token,
+.tree-container.is-edit-mode.is-edit-dragging .tree-hl-node:not([data-node-role="Sentence"]) {
+    cursor: crosshair;
+}
+
+.tree-container.is-edit-mode .tree-hl-token .tree-token-hit {
+    fill: rgba(43, 122, 120, 0.04);
+    stroke: rgba(43, 122, 120, 0.24);
+    stroke-width: 1;
+    stroke-dasharray: 3 2;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .tree-container.is-edit-mode .tree-hl-token:hover .tree-token-hit {
+        fill: rgba(43, 122, 120, 0.14);
+        stroke: #2b7a78;
+        stroke-width: 1.8;
+        stroke-dasharray: none;
+    }
+
+    .tree-container.is-edit-mode .tree-hl-node:not([data-node-role="Sentence"]):hover .tree-node-pill {
+        stroke: #2b7a78;
+        stroke-width: 2.4;
+        filter: drop-shadow(0 0 4px rgba(43, 122, 120, 0.28));
+    }
+}
+
+.tree-container.is-edit-mode .tree-hl-token.is-edit-overridden .tree-token-hit {
+    fill: rgba(13, 148, 136, 0.1);
+    stroke: #0d9488;
+    stroke-width: 1.5;
+    stroke-dasharray: none;
+}
+
+.tree-container.is-edit-mode .tree-hl-token.is-edit-source .tree-token-hit {
+    fill: rgba(37, 99, 235, 0.22);
+    stroke: #2563eb;
+    stroke-width: 2.2;
+    stroke-dasharray: none;
+}
+
+.tree-container.is-edit-mode .tree-hl-node.is-edit-source .tree-node-pill {
+    stroke: #2563eb;
+    stroke-width: 2.8;
+    filter: drop-shadow(0 0 5px rgba(37, 99, 235, 0.42));
+}
+
+.tree-container.is-edit-mode .tree-hl-token.is-edit-target .tree-token-hit {
+    fill: rgba(16, 185, 129, 0.26);
+    stroke: #059669;
+    stroke-width: 2.4;
+    stroke-dasharray: none;
+}
+
+.tree-container.is-edit-mode .tree-hl-node.is-edit-target .tree-node-pill {
+    stroke: #059669;
+    stroke-width: 3;
+    filter: drop-shadow(0 0 6px rgba(5, 150, 105, 0.45));
+}
+
+.tree-edit-drag-layer {
+    pointer-events: none;
+}
+
+.tree-edit-drag-path {
+    fill: none;
+    stroke: #2563eb;
+    stroke-width: 2.8;
+    stroke-dasharray: 6 4;
+    stroke-linecap: round;
+}
+
+.tree-edit-drag-path.is-valid-target {
+    stroke: #059669;
+    stroke-dasharray: none;
+}
+
+.tree-edit-drag-dot {
+    fill: #2563eb;
+    stroke: #ffffff;
+    stroke-width: 2;
+}
+
+.tree-edit-drag-head {
+    fill: #2563eb;
+}
+
+.tree-edit-drag-head.is-valid-target {
+    fill: #059669;
 }
 
 /* 共通の下方向展開・収納アニメーション */
@@ -3638,16 +3865,26 @@ body.speech-pick-mode #en-tree .tree-hl-token {
         justify-content: flex-start;
     }
 
-    .secondary-btn.tree-ai-correct-btn {
+    .secondary-btn.tree-ai-correct-btn,
+    .secondary-btn.tree-edit-mode-btn {
         height: 29px;
         padding: 0 8px;
         gap: 4px;
         font-size: 0.7rem;
     }
 
-    .secondary-btn.tree-ai-correct-btn .btn-icon {
+    .secondary-btn.tree-ai-correct-btn .btn-icon,
+    .secondary-btn.tree-edit-mode-btn .btn-icon {
         width: 12px;
         height: 12px;
+    }
+
+    .tree-edit-bar {
+        padding: 9px 11px;
+    }
+
+    .tree-edit-actions {
+        width: 100%;
     }
 
     .tree-footer-controls {
@@ -3789,14 +4026,16 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 }
 
 @media (max-width: 420px) {
-    .secondary-btn.tree-ai-correct-btn {
+    .secondary-btn.tree-ai-correct-btn,
+    .secondary-btn.tree-edit-mode-btn {
         height: 28px;
         padding: 0 7px;
         gap: 3px;
         font-size: 0.67rem;
     }
 
-    .secondary-btn.tree-ai-correct-btn .btn-icon {
+    .secondary-btn.tree-ai-correct-btn .btn-icon,
+    .secondary-btn.tree-edit-mode-btn .btn-icon {
         width: 11.5px;
         height: 11.5px;
     }

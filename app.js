@@ -305,7 +305,7 @@ let aiCorrectAbortController = null;
 
 let isTreeEditMode = false;
 let currentTreeOverrides = [];
-let treeEditSelectedTokenId = null;
+let treeEditSelectedSource = null;
 let isTreeEditBusy = false;
 let treeEditAbortController = null;
 let treeEditDragState = null;
@@ -754,7 +754,12 @@ function initTreeInteractions() {
 
   treeContainer.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
-    if (isTreeEditMode && e.target.closest(".tree-hl-token[data-token-id]")) {
+    if (
+      isTreeEditMode &&
+      e.target.closest(
+        '.tree-hl-token[data-token-id], .tree-hl-node:not([data-node-role="Sentence"])[data-hl-ids]'
+      )
+    ) {
       return;
     }
     const rect = treeContainer.getBoundingClientRect();
@@ -956,7 +961,7 @@ if (treeFullscreenBtn) {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (isTreeEditMode && treeEditSelectedTokenId !== null) {
+    if (isTreeEditMode && treeEditSelectedSource !== null) {
       clearTreeEditSelection();
     } else if (isTreeFullscreen) {
       setTreeFullscreen(false);
@@ -3284,7 +3289,7 @@ function applyCachedParagraphSentence(entry, index) {
   abortActiveAiCorrection();
   abortActiveTreeEdit();
   cancelTreeEditDrag();
-  treeEditSelectedTokenId = null;
+  treeEditSelectedSource = null;
   clearTreeEditError();
   clearAiCorrectError();
   setAiCorrectLoadingVisible(false);
@@ -3337,7 +3342,7 @@ async function selectParagraphSentence(targetIndex, options = {}) {
   abortActiveAiCorrection();
   abortActiveTreeEdit();
   cancelTreeEditDrag();
-  treeEditSelectedTokenId = null;
+  treeEditSelectedSource = null;
   abortActiveTranslation();
 
   if (speechPlayer) speechPlayer.stop();
@@ -5877,9 +5882,22 @@ if (treeAiCorrectBtn) {
   treeAiCorrectBtn.addEventListener("click", () => runAiCorrection("tree"));
 }
 
-// 3.7. 統語ツリーの係り先編集モード（ドラッグ・タップによる直感編集・Undo / Reset）
+// 3.7. 統語ツリーの係り先編集モード（単語・楕円ピルからのドラッグ／タップ直感編集・Undo / Reset）
 const TREE_EDIT_DEFAULT_HINT =
-  "変更したい単語から新しい係り先へ線を引くか、単語をタップ→係り先をタップして繋ぎ変えてください（同じ単語を2回タップでROOT）。";
+  "変更したい単語・フレーズ（楕円）から新しい係り先へ線を引くか、タップ→係り先をタップして繋ぎ変えてください（同じ要素を2回タップでROOT）。";
+
+const TREE_EDIT_HEAD_POS_PRIORITY = {
+  VERB: 5,
+  AUX: 4,
+  ADP: 4,
+  SCONJ: 3,
+  NOUN: 3,
+  PROPN: 3,
+  PRON: 3,
+  ADJ: 2,
+  NUM: 2,
+  ADV: 1
+};
 
 function abortActiveTreeEdit() {
   if (treeEditAbortController) {
@@ -5906,13 +5924,164 @@ function setTreeEditHint(msg) {
   treeEditHint.textContent = msg || TREE_EDIT_DEFAULT_HINT;
 }
 
-function getCurrentTreeTokenById(tokenId) {
+function getCurrentTreeTokens() {
   const targetData = currentBaseAnalysis;
-  if (!targetData) return null;
-  const { viewData } = resolveAnalysisViewData(targetData, currentInterpretationKey);
-  const toks = viewData && Array.isArray(viewData.tokens) ? viewData.tokens : currentRenderedTokens;
-  if (!Array.isArray(toks)) return null;
+  if (targetData) {
+    const { viewData } = resolveAnalysisViewData(targetData, currentInterpretationKey);
+    if (viewData && Array.isArray(viewData.tokens)) {
+      return viewData.tokens;
+    }
+  }
+  return Array.isArray(currentRenderedTokens) ? currentRenderedTokens : [];
+}
+
+function getCurrentTreeTokenById(tokenId) {
+  const toks = getCurrentTreeTokens();
   return toks.find((t) => t && t.id === tokenId) || null;
+}
+
+function buildTreeEditPhraseLabel(tokenIds, fallbackLabel = "") {
+  const toks = getCurrentTreeTokens();
+  const idSet = new Set(tokenIds);
+  const matched = toks
+    .filter((t) => t && idSet.has(t.id) && t.pos !== "PUNCT")
+    .sort((a, b) => a.id - b.id);
+  if (matched.length === 0) return fallbackLabel;
+  if (matched.length <= 5) {
+    return matched.map((t) => t.text).join(" ");
+  }
+  return `${matched.slice(0, 3).map((t) => t.text).join(" ")} … ${matched[matched.length - 1].text}`;
+}
+
+function findTreeEditHitEntity(el, treeContainer) {
+  if (!el || !treeContainer) return null;
+
+  const tokenEl = el.closest(".tree-hl-token[data-token-id]");
+  if (tokenEl && treeContainer.contains(tokenEl)) {
+    const tokenId = Number(tokenEl.dataset.tokenId);
+    if (!Number.isInteger(tokenId)) return null;
+    return {
+      kind: "token",
+      el: tokenEl,
+      tokenIds: [tokenId],
+      hlKey: String(tokenId),
+      label: tokenEl.dataset.tokenText || `#${tokenId}`,
+      anchorX: Number(tokenEl.dataset.cx) || 0,
+      anchorY: Number(tokenEl.dataset.topY) || 0
+    };
+  }
+
+  const nodeEl = el.closest(".tree-hl-node[data-hl-ids]");
+  if (
+    nodeEl &&
+    treeContainer.contains(nodeEl) &&
+    nodeEl.dataset.nodeRole !== "Sentence"
+  ) {
+    const tokenIds = parseHlIds(nodeEl.dataset.hlIds);
+    if (tokenIds.length === 0) return null;
+    const nodeLabel = nodeEl.dataset.nodeLabel || "";
+    return {
+      kind: "node",
+      el: nodeEl,
+      tokenIds,
+      hlKey: nodeEl.dataset.hlIds,
+      label: buildTreeEditPhraseLabel(tokenIds, nodeLabel),
+      anchorX: Number(nodeEl.dataset.cx) || 0,
+      anchorY: Number(nodeEl.dataset.cy) || 0
+    };
+  }
+
+  return null;
+}
+
+function getTreeEditExternalRoots(tokenIds) {
+  const toks = getCurrentTreeTokens();
+  const idSet = new Set(tokenIds);
+  const inSpan = toks.filter((t) => t && idSet.has(t.id) && t.pos !== "PUNCT");
+  if (inSpan.length === 0) return [];
+  const ext = inSpan.filter((t) => !idSet.has(t.head_id) || t.head_id === t.id);
+  return ext.length > 0 ? ext : inSpan;
+}
+
+function resolveTreeEditSourceHeadIds(entity) {
+  if (!entity || !Array.isArray(entity.tokenIds) || entity.tokenIds.length === 0) {
+    return [];
+  }
+  if (entity.kind === "token") {
+    return [entity.tokenIds[0]];
+  }
+  return getTreeEditExternalRoots(entity.tokenIds).map((t) => t.id);
+}
+
+function resolveTreeEditTargetHeadId(entity) {
+  if (!entity || !Array.isArray(entity.tokenIds) || entity.tokenIds.length === 0) {
+    return null;
+  }
+  if (entity.kind === "token") {
+    return entity.tokenIds[0];
+  }
+  const roots = getTreeEditExternalRoots(entity.tokenIds);
+  if (roots.length === 0) return null;
+  if (roots.length === 1) return roots[0].id;
+
+  const explicitRoot = roots.find((t) => t.dep === "ROOT");
+  if (explicitRoot) return explicitRoot.id;
+
+  let best = roots[0];
+  let bestScore = TREE_EDIT_HEAD_POS_PRIORITY[best.pos] || 0;
+  for (let i = 1; i < roots.length; i++) {
+    const cand = roots[i];
+    const score = TREE_EDIT_HEAD_POS_PRIORITY[cand.pos] || 0;
+    if (
+      score > bestScore ||
+      (score === bestScore &&
+        (cand.pos === "NOUN" || cand.pos === "PROPN") &&
+        cand.id > best.id)
+    ) {
+      best = cand;
+      bestScore = score;
+    }
+  }
+  return best.id;
+}
+
+function canConnectTreeEditEntities(sourceEntity, targetEntity) {
+  if (!sourceEntity || !targetEntity) return false;
+  if (
+    sourceEntity.kind === targetEntity.kind &&
+    sourceEntity.hlKey === targetEntity.hlKey
+  ) {
+    return false;
+  }
+
+  const targetHeadId = resolveTreeEditTargetHeadId(targetEntity);
+  if (!Number.isInteger(targetHeadId)) return false;
+
+  if (
+    sourceEntity.kind === "node" &&
+    sourceEntity.tokenIds.includes(targetHeadId)
+  ) {
+    return false;
+  }
+
+  const sourceHeadIds = resolveTreeEditSourceHeadIds(sourceEntity).filter(
+    (id) => id !== targetHeadId
+  );
+  return sourceHeadIds.length > 0;
+}
+
+function getTreeEditActionCount() {
+  if (currentTreeOverrides.length === 0) return 0;
+  const seenBatches = new Set();
+  let count = 0;
+  currentTreeOverrides.forEach((o, idx) => {
+    const key = o.batchId !== undefined ? `b:${o.batchId}` : `i:${idx}`;
+    if (!seenBatches.has(key)) {
+      seenBatches.add(key);
+      count += 1;
+    }
+  });
+  return count;
 }
 
 function clearTreeEditDragLayer() {
@@ -5923,9 +6092,27 @@ function clearTreeEditDragLayer() {
 }
 
 function clearTreeEditTargetHighlights() {
-  document.querySelectorAll("#en-tree .tree-hl-token.is-edit-target").forEach((el) => {
-    el.classList.remove("is-edit-target");
-  });
+  document
+    .querySelectorAll("#en-tree .tree-hl-token.is-edit-target, #en-tree .tree-hl-node.is-edit-target")
+    .forEach((el) => {
+      el.classList.remove("is-edit-target");
+    });
+}
+
+function applyTreeEditTargetHighlights(targetEntity, treeContainer) {
+  clearTreeEditTargetHighlights();
+  if (!targetEntity || !treeContainer) return;
+  if (targetEntity.el) {
+    targetEntity.el.classList.add("is-edit-target");
+  }
+  if (targetEntity.kind === "node") {
+    const targetIdSet = new Set(targetEntity.tokenIds);
+    treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
+      if (targetIdSet.has(Number(el.dataset.tokenId))) {
+        el.classList.add("is-edit-target");
+      }
+    });
+  }
 }
 
 function cancelTreeEditDrag() {
@@ -5948,18 +6135,17 @@ function cancelTreeEditDrag() {
 }
 
 function clearTreeEditSelection() {
-  treeEditSelectedTokenId = null;
+  treeEditSelectedSource = null;
   syncTreeEditOverlay();
   updateTreeEditHint();
 }
 
 function updateTreeEditHint() {
   if (!isTreeEditMode) return;
-  if (treeEditSelectedTokenId !== null) {
-    const tok = getCurrentTreeTokenById(treeEditSelectedTokenId);
-    const label = tok ? tok.text : `#${treeEditSelectedTokenId}`;
+  if (treeEditSelectedSource !== null) {
+    const label = treeEditSelectedSource.label || "";
     setTreeEditHint(
-      `「${label}」を選択中：新しい係り先の単語をタップしてください（もう一度「${label}」をタップでROOT／余白タップで解除）。`
+      `「${label}」を選択中：新しい係り先の単語またはフレーズ（楕円）をタップしてください（もう一度「${label}」をタップでROOT／余白タップで解除）。`
     );
     return;
   }
@@ -5974,27 +6160,40 @@ function syncTreeEditOverlay() {
   treeContainer.classList.toggle("is-edit-busy", isTreeEditMode && isTreeEditBusy);
 
   const overriddenIds = new Set(currentTreeOverrides.map((o) => o.token_id));
-  const activeSourceId =
+  const activeSource =
     treeEditDragState && treeEditDragState.isDragging
-      ? treeEditDragState.sourceId
-      : treeEditSelectedTokenId;
+      ? treeEditDragState.source
+      : treeEditSelectedSource;
+  const activeSourceIdSet = activeSource
+    ? new Set(activeSource.tokenIds || [])
+    : new Set();
 
   treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
     const tid = Number(el.dataset.tokenId);
     el.classList.toggle("is-edit-overridden", isTreeEditMode && overriddenIds.has(tid));
-    el.classList.toggle("is-edit-source", isTreeEditMode && activeSourceId === tid);
+    el.classList.toggle("is-edit-source", isTreeEditMode && activeSourceIdSet.has(tid));
+  });
+
+  treeContainer.querySelectorAll(".tree-hl-node[data-hl-ids]").forEach((el) => {
+    const isMatchedNode =
+      isTreeEditMode &&
+      activeSource &&
+      activeSource.kind === "node" &&
+      el.dataset.hlIds === activeSource.hlKey;
+    el.classList.toggle("is-edit-source", Boolean(isMatchedNode));
   });
 }
 
 function updateTreeEditUi() {
-  const hasOverrides = currentTreeOverrides.length > 0;
+  const actionCount = getTreeEditActionCount();
+  const hasOverrides = actionCount > 0;
   if (treeEditModeBtn) {
     treeEditModeBtn.classList.toggle("is-active", isTreeEditMode);
     treeEditModeBtn.setAttribute("aria-pressed", String(isTreeEditMode));
     treeEditModeBtn.disabled = !currentBaseAnalysis || !currentBaseAnalysis.text;
   }
   if (treeEditCount) {
-    treeEditCount.textContent = `手動変更: ${currentTreeOverrides.length}件`;
+    treeEditCount.textContent = `手動変更: ${actionCount}件`;
   }
   if (treeEditStatus) {
     treeEditStatus.classList.toggle("hidden", !isTreeEditBusy);
@@ -6023,7 +6222,7 @@ function setTreeEditMode(active, options = {}) {
     }
     clearCrossHighlight();
     clearTreeEditError();
-    treeEditSelectedTokenId = null;
+    treeEditSelectedSource = null;
     isTreeEditMode = true;
 
     if (currentChunkAnalysisSource === "ai" || currentTreeAnalysisSource === "ai") {
@@ -6043,7 +6242,7 @@ function setTreeEditMode(active, options = {}) {
     updateTreeEditUi();
   } else {
     cancelTreeEditDrag();
-    treeEditSelectedTokenId = null;
+    treeEditSelectedSource = null;
     isTreeEditMode = false;
     clearTreeEditError();
     if (treeEditBar) {
@@ -6058,7 +6257,7 @@ function resetTreeEditState() {
   cancelTreeEditDrag();
   currentOriginalBaseAnalysis = null;
   currentTreeOverrides = [];
-  treeEditSelectedTokenId = null;
+  treeEditSelectedSource = null;
   isTreeEditMode = false;
   clearTreeEditError();
   if (treeEditBar) {
@@ -6097,7 +6296,7 @@ function drawTreeEditDragArrow(svgEl, startX, startY, endX, endY, isValidTarget)
   const midX = (startX + endX) / 2;
   const dist = Math.hypot(endX - startX, endY - startY);
   const arch = Math.min(110, Math.max(36, dist * 0.28));
-  const ctrlY = Math.min(startY, endY) - arch;
+  const ctrlY = Math.max(12, Math.min(startY, endY) - arch);
 
   const tx = endX - midX;
   const ty = endY - ctrlY;
@@ -6122,9 +6321,17 @@ function drawTreeEditDragArrow(svgEl, startX, startY, endX, endY, isValidTarget)
 async function applyTreeOverrides(nextOverrides) {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
 
-  const sanitized = Array.isArray(nextOverrides)
-    ? nextOverrides.map((o) => ({ token_id: o.token_id, head_id: o.head_id }))
+  const preserved = Array.isArray(nextOverrides)
+    ? nextOverrides.map((o) => ({
+      token_id: o.token_id,
+      head_id: o.head_id,
+      ...(o.batchId !== undefined ? { batchId: o.batchId } : {})
+    }))
     : [];
+  const sanitized = preserved.map((o) => ({
+    token_id: o.token_id,
+    head_id: o.head_id
+  }));
 
   if (sanitized.length === 0 && currentOriginalBaseAnalysis) {
     abortActiveTreeEdit();
@@ -6133,7 +6340,7 @@ async function applyTreeOverrides(nextOverrides) {
     currentBaseAnalysis = currentOriginalBaseAnalysis;
     currentChunkAnalysisSource = "base";
     currentTreeAnalysisSource = "base";
-    treeEditSelectedTokenId = null;
+    treeEditSelectedSource = null;
     updateAiCorrectionUi();
     updateTreeEditUi();
     renderEnglishAnalysisView(currentBaseAnalysis, currentInterpretationKey, {
@@ -6192,13 +6399,13 @@ async function applyTreeOverrides(nextOverrides) {
       return;
     }
 
-    currentTreeOverrides = sanitized;
+    currentTreeOverrides = preserved;
     currentBaseAnalysis = data;
     currentChunkAnalysisSource = "base";
     currentTreeAnalysisSource = "base";
     isChunkAiNoteOpen = false;
     isTreeAiNoteOpen = false;
-    treeEditSelectedTokenId = null;
+    treeEditSelectedSource = null;
     treeEditAbortController = null;
     isTreeEditBusy = false;
 
@@ -6226,28 +6433,58 @@ async function applyTreeOverrides(nextOverrides) {
   }
 }
 
-function applyTreeDependencyOverride(tokenId, headId) {
-  if (!Number.isInteger(tokenId) || !Number.isInteger(headId)) return;
-
-  const tok = getCurrentTreeTokenById(tokenId);
-  if (tok) {
-    const isAlreadySame =
-      tokenId === headId
-        ? tok.dep === "ROOT" && tok.head_id === tokenId
-        : tok.head_id === headId;
-    if (isAlreadySame) {
-      treeEditSelectedTokenId = null;
-      syncTreeEditOverlay();
-      updateTreeEditHint();
-      return;
-    }
+function applyTreeDependencyOverrides(sourceHeadIds, targetHeadId) {
+  if (
+    !Array.isArray(sourceHeadIds) ||
+    sourceHeadIds.length === 0 ||
+    !Number.isInteger(targetHeadId)
+  ) {
+    return;
   }
 
+  const uniqueSourceIds = Array.from(
+    new Set(sourceHeadIds.filter((id) => Number.isInteger(id)))
+  );
+  const changedSourceIds = uniqueSourceIds.filter((tokenId) => {
+    const tok = getCurrentTreeTokenById(tokenId);
+    if (!tok) return true;
+    if (tokenId === targetHeadId) {
+      return !(tok.dep === "ROOT" && tok.head_id === tokenId);
+    }
+    return tok.head_id !== targetHeadId;
+  });
+
+  if (changedSourceIds.length === 0) {
+    treeEditSelectedSource = null;
+    syncTreeEditOverlay();
+    updateTreeEditHint();
+    return;
+  }
+
+  const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const nextOverrides = [
     ...currentTreeOverrides,
-    { token_id: tokenId, head_id: headId }
+    ...changedSourceIds.map((tokenId) => ({
+      token_id: tokenId,
+      head_id: targetHeadId,
+      batchId
+    }))
   ];
   applyTreeOverrides(nextOverrides);
+}
+
+function connectTreeEditEntities(sourceEntity, targetEntity) {
+  if (!canConnectTreeEditEntities(sourceEntity, targetEntity)) {
+    treeEditSelectedSource = null;
+    syncTreeEditOverlay();
+    updateTreeEditHint();
+    return;
+  }
+  const targetHeadId = resolveTreeEditTargetHeadId(targetEntity);
+  const sourceHeadIds = resolveTreeEditSourceHeadIds(sourceEntity).filter(
+    (id) => id !== targetHeadId
+  );
+  applyTreeDependencyOverrides(sourceHeadIds, targetHeadId);
 }
 
 function initTreeEditControls() {
@@ -6264,7 +6501,12 @@ function initTreeEditControls() {
   if (treeEditUndoBtn) {
     treeEditUndoBtn.addEventListener("click", () => {
       if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
-      applyTreeOverrides(currentTreeOverrides.slice(0, -1));
+      const lastBatchId = currentTreeOverrides[currentTreeOverrides.length - 1].batchId;
+      const nextOverrides =
+        lastBatchId !== undefined
+          ? currentTreeOverrides.filter((o) => o.batchId !== lastBatchId)
+          : currentTreeOverrides.slice(0, -1);
+      applyTreeOverrides(nextOverrides);
     });
   }
   if (treeEditResetBtn) {
@@ -6283,8 +6525,8 @@ function initTreeEditControls() {
     if (!isTreeEditMode || isTreeEditBusy) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
-    const tokenEl = e.target.closest(".tree-hl-token[data-token-id]");
-    if (!tokenEl || !treeContainer.contains(tokenEl)) {
+    const hitEntity = findTreeEditHitEntity(e.target, treeContainer);
+    if (!hitEntity) {
       emptyTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
       return;
     }
@@ -6292,19 +6534,13 @@ function initTreeEditControls() {
     emptyTapStart = null;
     e.preventDefault();
 
-    const sourceId = Number(tokenEl.dataset.tokenId);
-    if (!Number.isInteger(sourceId)) return;
-
     treeEditDragState = {
       pointerId: e.pointerId,
-      sourceId,
-      sourceText: tokenEl.dataset.tokenText || "",
+      source: hitEntity,
       startClientX: e.clientX,
       startClientY: e.clientY,
-      startSvgX: Number(tokenEl.dataset.cx) || 0,
-      startSvgY: Number(tokenEl.dataset.topY) || 0,
       isDragging: false,
-      hoverTargetId: null
+      hoverTargetKey: null
     };
 
     try {
@@ -6331,43 +6567,36 @@ function initTreeEditControls() {
     const svgEl = treeContainer.querySelector("svg");
     if (!svgEl) return;
 
+    const source = treeEditDragState.source;
     const hitEl = document.elementFromPoint(e.clientX, e.clientY);
-    const targetTokenEl = hitEl ? hitEl.closest(".tree-hl-token[data-token-id]") : null;
-    const validTargetEl =
-      targetTokenEl && treeContainer.contains(targetTokenEl) ? targetTokenEl : null;
-    const targetId = validTargetEl ? Number(validTargetEl.dataset.tokenId) : null;
-    const isValidTarget =
-      Number.isInteger(targetId) && targetId !== treeEditDragState.sourceId;
+    const targetEntity = findTreeEditHitEntity(hitEl, treeContainer);
+    const isValidTarget = canConnectTreeEditEntities(source, targetEntity);
+    const nextHoverKey = isValidTarget
+      ? `${targetEntity.kind}:${targetEntity.hlKey}`
+      : null;
 
-    if (treeEditDragState.hoverTargetId !== targetId) {
-      clearTreeEditTargetHighlights();
-      treeEditDragState.hoverTargetId = isValidTarget ? targetId : null;
-      if (isValidTarget && validTargetEl) {
-        validTargetEl.classList.add("is-edit-target");
-      }
+    if (treeEditDragState.hoverTargetKey !== nextHoverKey) {
+      treeEditDragState.hoverTargetKey = nextHoverKey;
+      applyTreeEditTargetHighlights(isValidTarget ? targetEntity : null, treeContainer);
     }
 
     let endPoint;
-    if (isValidTarget && validTargetEl) {
-      endPoint = {
-        x: Number(validTargetEl.dataset.cx) || 0,
-        y: Number(validTargetEl.dataset.topY) || 0
-      };
-      const targetText = validTargetEl.dataset.tokenText || `#${targetId}`;
+    if (isValidTarget && targetEntity) {
+      endPoint = { x: targetEntity.anchorX, y: targetEntity.anchorY };
       setTreeEditHint(
-        `「${treeEditDragState.sourceText}」の係り先を「${targetText}」に変更します（離して確定）。`
+        `「${source.label}」の係り先を「${targetEntity.label}」に変更します（離して確定）。`
       );
     } else {
       endPoint = clientToTreeSvgPoint(svgEl, e.clientX, e.clientY);
       setTreeEditHint(
-        `「${treeEditDragState.sourceText}」を新しい係り先の単語までドラッグして離してください。`
+        `「${source.label}」を新しい係り先の単語またはフレーズ（楕円）までドラッグして離してください。`
       );
     }
 
     drawTreeEditDragArrow(
       svgEl,
-      treeEditDragState.startSvgX,
-      treeEditDragState.startSvgY,
+      source.anchorX,
+      source.anchorY,
       endPoint.x,
       endPoint.y,
       isValidTarget
@@ -6378,7 +6607,7 @@ function initTreeEditControls() {
     if (emptyTapStart && e.pointerId === emptyTapStart.pointerId) {
       const moved = Math.hypot(e.clientX - emptyTapStart.x, e.clientY - emptyTapStart.y);
       emptyTapStart = null;
-      if (!canceled && moved < 6 && treeEditSelectedTokenId !== null) {
+      if (!canceled && moved < 6 && treeEditSelectedSource !== null) {
         clearTreeEditSelection();
       }
       return;
@@ -6406,13 +6635,9 @@ function initTreeEditControls() {
 
     if (state.isDragging) {
       const hitEl = document.elementFromPoint(e.clientX, e.clientY);
-      const targetTokenEl = hitEl ? hitEl.closest(".tree-hl-token[data-token-id]") : null;
-      const validTargetEl =
-        targetTokenEl && treeContainer.contains(targetTokenEl) ? targetTokenEl : null;
-      const targetId = validTargetEl ? Number(validTargetEl.dataset.tokenId) : null;
-
-      if (Number.isInteger(targetId) && targetId !== state.sourceId) {
-        applyTreeDependencyOverride(state.sourceId, targetId);
+      const targetEntity = findTreeEditHitEntity(hitEl, treeContainer);
+      if (canConnectTreeEditEntities(state.source, targetEntity)) {
+        connectTreeEditEntities(state.source, targetEntity);
       } else {
         syncTreeEditOverlay();
         updateTreeEditHint();
@@ -6420,19 +6645,32 @@ function initTreeEditControls() {
       return;
     }
 
-    // タップ操作（1回目：移動元を選択 / 2回目：係り先確定 / 同じ単語を2回：ROOT）
-    const tappedId = state.sourceId;
-    if (treeEditSelectedTokenId === null) {
-      treeEditSelectedTokenId = tappedId;
+    // タップ操作（1回目：移動元を選択 / 2回目：係り先確定 / 同じ要素を2回：ROOT）
+    const tapped = state.source;
+    if (treeEditSelectedSource === null) {
+      treeEditSelectedSource = tapped;
       syncTreeEditOverlay();
       updateTreeEditHint();
-    } else if (treeEditSelectedTokenId === tappedId) {
-      treeEditSelectedTokenId = null;
-      applyTreeDependencyOverride(tappedId, tappedId);
+    } else if (
+      treeEditSelectedSource.kind === tapped.kind &&
+      treeEditSelectedSource.hlKey === tapped.hlKey
+    ) {
+      const rootId = resolveTreeEditTargetHeadId(tapped);
+      treeEditSelectedSource = null;
+      if (Number.isInteger(rootId)) {
+        applyTreeDependencyOverrides([rootId], rootId);
+      } else {
+        syncTreeEditOverlay();
+        updateTreeEditHint();
+      }
+    } else if (canConnectTreeEditEntities(treeEditSelectedSource, tapped)) {
+      const source = treeEditSelectedSource;
+      treeEditSelectedSource = null;
+      connectTreeEditEntities(source, tapped);
     } else {
-      const sourceId = treeEditSelectedTokenId;
-      treeEditSelectedTokenId = null;
-      applyTreeDependencyOverride(sourceId, tappedId);
+      treeEditSelectedSource = tapped;
+      syncTreeEditOverlay();
+      updateTreeEditHint();
     }
   }
 
@@ -6900,7 +7138,7 @@ function renderEnglishResult(data, options = {}) {
   currentBaseAnalysis = data;
   currentAiAnalysis = null;
   currentTreeOverrides = [];
-  treeEditSelectedTokenId = null;
+  treeEditSelectedSource = null;
   currentChunkAnalysisSource = "base";
   currentTreeAnalysisSource = "base";
   currentInterpretationKey = "tough";

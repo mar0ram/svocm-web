@@ -2266,7 +2266,7 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const pillH = 24;
     const nodeIdsAttr = Array.isArray(node.tokenIds) ? node.tokenIds.join(",") : "";
 
-    svgContent += `<g class="tree-hl-item tree-hl-node" data-hl-ids="${nodeIdsAttr}" data-hl-kind="node">`;
+    svgContent += `<g class="tree-hl-item tree-hl-node" data-hl-ids="${nodeIdsAttr}" data-hl-kind="node" data-node-role="${escapeHtml(node.role || "")}" data-node-label="${escapeHtml(labelText)}" data-cx="${nx}" data-cy="${ny}">`;
     svgContent += `<rect class="tree-node-pill" x="${nx - pillW / 2}" y="${ny - pillH / 2}" width="${pillW}" height="${pillH}" rx="${pillH / 2}" ry="${pillH / 2}" fill="${st.fill}" stroke="${strokeColor}" stroke-width="${strokeWidth}" />`;
     svgContent += `<text x="${nx}" y="${ny + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${st.text}">${escapeHtml(labelText)}</text>`;
     svgContent += `</g>`;
@@ -2339,13 +2339,17 @@ export function buildHierarchicalTreeSvg(tokens, chunks) {
     const w = tokenBoxWidth[t.id] || 72;
     const posLabel = getPosLabel(t);
     const displayText = tokenDisplayText[t.id] || buildTokenDisplayText(t);
+    const tokenTopY = boxTopY + 4;
 
-    svgContent += `<g class="tree-hl-item tree-hl-token" data-hl-ids="${t.id}" data-hl-kind="token" data-token-id="${t.id}">`;
-    svgContent += `<rect class="tree-token-hit" x="${cx - w / 2}" y="${boxTopY + 4}" width="${w}" height="${boxBottomY - boxTopY - 14}" rx="6" fill="transparent" />`;
+    svgContent += `<g class="tree-hl-item tree-hl-token" data-hl-ids="${t.id}" data-hl-kind="token" data-token-id="${t.id}" data-head-id="${t.head_id}" data-token-text="${escapeHtml(t.text)}" data-cx="${cx}" data-top-y="${tokenTopY}">`;
+    svgContent += `<rect class="tree-token-hit" x="${cx - w / 2}" y="${tokenTopY}" width="${w}" height="${boxBottomY - boxTopY - 14}" rx="6" fill="transparent" />`;
     svgContent += `<text x="${cx}" y="${wordY}" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">${escapeHtml(displayText)}</text>`;
     svgContent += `<text x="${cx}" y="${posY}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569">${escapeHtml(posLabel)}</text>`;
     svgContent += `</g>`;
   });
+
+  // (E) 編集モード時のドラッグ接続線レイヤー（最前面）
+  svgContent += `<g class="tree-edit-drag-layer"></g>`;
 
   const svg = `<svg width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${svgWidth} ${svgHeight}" xmlns="http://www.w3.org/2000/svg" style="display: block; margin: 0 auto;">${svgContent}</svg>`;
   return { svg, width: svgWidth, height: svgHeight };
