@@ -554,6 +554,149 @@ body.tree-fullscreen-open {
     }
 }
 
+/* 詳細調整（品詞・係り受けタグ変更）のトグルボタンとパネル */
+.edit-detail-toggle-btn {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #99d5d2;
+    background: #f3faf9;
+    color: #115e59;
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .edit-detail-toggle-btn:hover:not(:disabled) {
+        background: #e2f5f3;
+        border-color: #2b7a78;
+        color: #0f4c49;
+    }
+}
+
+.edit-detail-toggle-btn.is-open {
+    background: #2b7a78;
+    border-color: #2b7a78;
+    color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .edit-detail-toggle-btn.is-open:hover:not(:disabled) {
+        background: #1f6462;
+        border-color: #1f6462;
+        color: #ffffff;
+    }
+}
+
+.edit-detail-toggle-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.edit-detail-chevron {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.edit-detail-toggle-btn.is-open .edit-detail-chevron {
+    transform: rotate(180deg);
+}
+
+.edit-detail-panel {
+    padding: 8px 10px;
+    background: #ffffff;
+    border: 1px solid #b5dfd9;
+    border-radius: var(--radius-sm);
+}
+
+.edit-detail-controls {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+}
+
+.edit-detail-field {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.edit-detail-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #1f4f4d;
+    line-height: 1.2;
+}
+
+.edit-detail-select {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--border-base);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    max-width: 240px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.edit-detail-word-select {
+    max-width: 170px;
+}
+
+.edit-detail-select:focus {
+    outline: none;
+    border-color: #2b7a78;
+    box-shadow: 0 0 0 2px rgba(43, 122, 120, 0.18);
+}
+
+.edit-detail-select:disabled {
+    background: var(--bg-subtle);
+    color: var(--text-faint);
+    cursor: not-allowed;
+}
+
+.primary-btn.edit-detail-apply-btn {
+    height: 30px;
+    padding: 0 14px;
+    font-size: 0.8rem;
+    line-height: 1;
+    white-space: nowrap;
+    background: #2b7a78;
+    border-color: #2b7a78;
+    color: #ffffff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .primary-btn.edit-detail-apply-btn:hover:not(:disabled) {
+        background: #1f6462;
+        border-color: #1f6462;
+    }
+}
+
+.primary-btn.edit-detail-apply-btn:disabled {
+    background: var(--text-faint);
+    border-color: var(--text-faint);
+    color: #ffffff;
+    cursor: not-allowed;
+}
+
 /* チャンク表示側の編集ステージ・ドラッグ接続線オーバーレイ・カードハイライト */
 .chunks-edit-stage {
     position: relative;
@@ -4058,7 +4201,8 @@ body.speech-pick-mode #en-tree .tree-hl-token {
     .speech-settings-collapse-content,
     .speech-settings-chevron,
     .paragraph-nav-chevron,
-    .coref-non-ref-chevron {
+    .coref-non-ref-chevron,
+    .edit-detail-chevron {
         transition: none;
     }
 }
@@ -4094,6 +4238,28 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 
     .edit-role-bar {
         padding: 6px 8px;
+    }
+
+    .edit-detail-toggle-btn {
+        margin-left: 0;
+    }
+
+    .edit-detail-panel {
+        padding: 8px;
+    }
+
+    .edit-detail-field {
+        flex: 1 1 130px;
+    }
+
+    .edit-detail-select,
+    .edit-detail-word-select {
+        width: 100%;
+        max-width: none;
+    }
+
+    .primary-btn.edit-detail-apply-btn {
+        width: 100%;
     }
 
     .chunks-section-actions {

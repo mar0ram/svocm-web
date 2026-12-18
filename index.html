@@ -544,6 +544,29 @@
                   <button class="edit-role-btn edit-role-c" type="button" data-edit-role="C">C</button>
                   <button class="edit-role-btn edit-role-m" type="button" data-edit-role="M">M</button>
                 </div>
+                <button id="chunk-edit-detail-toggle-btn" class="edit-detail-toggle-btn" type="button" aria-expanded="false" aria-controls="chunk-edit-detail-panel">
+                  <span>詳細</span>
+                  <svg class="edit-detail-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+              </div>
+              <div id="chunk-edit-detail-panel" class="edit-detail-panel hidden" aria-hidden="true">
+                <div class="edit-detail-controls">
+                  <label class="edit-detail-field edit-detail-word-field">
+                    <span class="edit-detail-label">対象語</span>
+                    <select id="chunk-edit-word-select" class="edit-detail-select edit-detail-word-select"></select>
+                  </label>
+                  <label class="edit-detail-field">
+                    <span class="edit-detail-label">品詞</span>
+                    <select id="chunk-edit-pos-select" class="edit-detail-select"></select>
+                  </label>
+                  <label class="edit-detail-field">
+                    <span class="edit-detail-label">係り受けタグ</span>
+                    <select id="chunk-edit-dep-select" class="edit-detail-select"></select>
+                  </label>
+                  <button id="chunk-edit-detail-apply-btn" class="primary-btn edit-detail-apply-btn" type="button" disabled>適用</button>
+                </div>
               </div>
               <p id="chunk-edit-hint" class="tree-edit-hint">変更したいチャンクから別のチャンクへ線を引くか、タップ→係り先タップで繋ぎ変えてください（1タップでS/V/O/C/Mの役割変更もできます）。</p>
               <div id="chunk-edit-error" class="error-box tree-edit-error-box hidden"></div>
@@ -697,6 +720,29 @@
                   <button class="edit-role-btn edit-role-o" type="button" data-edit-role="O">O</button>
                   <button class="edit-role-btn edit-role-c" type="button" data-edit-role="C">C</button>
                   <button class="edit-role-btn edit-role-m" type="button" data-edit-role="M">M</button>
+                </div>
+                <button id="tree-edit-detail-toggle-btn" class="edit-detail-toggle-btn" type="button" aria-expanded="false" aria-controls="tree-edit-detail-panel">
+                  <span>詳細</span>
+                  <svg class="edit-detail-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+              </div>
+              <div id="tree-edit-detail-panel" class="edit-detail-panel hidden" aria-hidden="true">
+                <div class="edit-detail-controls">
+                  <label class="edit-detail-field edit-detail-word-field">
+                    <span class="edit-detail-label">対象語</span>
+                    <select id="tree-edit-word-select" class="edit-detail-select edit-detail-word-select"></select>
+                  </label>
+                  <label class="edit-detail-field">
+                    <span class="edit-detail-label">品詞</span>
+                    <select id="tree-edit-pos-select" class="edit-detail-select"></select>
+                  </label>
+                  <label class="edit-detail-field">
+                    <span class="edit-detail-label">係り受けタグ</span>
+                    <select id="tree-edit-dep-select" class="edit-detail-select"></select>
+                  </label>
+                  <button id="tree-edit-detail-apply-btn" class="primary-btn edit-detail-apply-btn" type="button" disabled>適用</button>
                 </div>
               </div>
               <p id="tree-edit-hint" class="tree-edit-hint">変更したい単語から新しい係り先へ線を引くか、単語をタップ→係り先をタップして繋ぎ変えてください（同じ単語を2回タップでROOT）。</p>
