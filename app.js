@@ -73,6 +73,7 @@ const treeExportPngBtn = document.getElementById("tree-export-png-btn");
 const treeExportSvgBtn = document.getElementById("tree-export-svg-btn");
 const treeEditModeBtn = document.getElementById("tree-edit-mode-btn");
 const treeEditBar = document.getElementById("tree-edit-bar");
+const treeEditBaseBadge = document.getElementById("tree-edit-base-badge");
 const treeEditCount = document.getElementById("tree-edit-count");
 const treeEditStatus = document.getElementById("tree-edit-status");
 const treeEditUndoBtn = document.getElementById("tree-edit-undo-btn");
@@ -91,6 +92,7 @@ const treeEditError = document.getElementById("tree-edit-error");
 
 const chunkEditModeBtn = document.getElementById("chunk-edit-mode-btn");
 const chunkEditBar = document.getElementById("chunk-edit-bar");
+const chunkEditBaseBadge = document.getElementById("chunk-edit-base-badge");
 const chunkEditCount = document.getElementById("chunk-edit-count");
 const chunkEditStatus = document.getElementById("chunk-edit-status");
 const chunkEditUndoBtn = document.getElementById("chunk-edit-undo-btn");
@@ -98,6 +100,12 @@ const chunkEditResetBtn = document.getElementById("chunk-edit-reset-btn");
 const chunkEditExitBtn = document.getElementById("chunk-edit-exit-btn");
 const chunkEditRoleBar = document.getElementById("chunk-edit-role-bar");
 const chunkEditRoleTarget = document.getElementById("chunk-edit-role-target");
+const chunkEditStructBar = document.getElementById("chunk-edit-struct-bar");
+const chunkEditMergeLeftBtn = document.getElementById("chunk-edit-merge-left-btn");
+const chunkEditMergeRightBtn = document.getElementById("chunk-edit-merge-right-btn");
+const chunkEditSplitGroup = document.getElementById("chunk-edit-split-group");
+const chunkEditSplitSelect = document.getElementById("chunk-edit-split-select");
+const chunkEditSplitBtn = document.getElementById("chunk-edit-split-btn");
 const chunkEditDetailToggleBtn = document.getElementById("chunk-edit-detail-toggle-btn");
 const chunkEditDetailPanel = document.getElementById("chunk-edit-detail-panel");
 const chunkEditWordSelect = document.getElementById("chunk-edit-word-select");
@@ -198,6 +206,7 @@ let isSpeechSettingsOpen = false;
 let isSpeechPanelOpen = false;
 let isSpeechPlaybackActive = false;
 let pendingStudyModeStartAfterAnalyze = false;
+let pendingExampleBookRestore = null;
 let exampleBook = null;
 let corefMap = null;
 let ocrModal = null;
@@ -251,6 +260,7 @@ let isParagraphPreviewOpen = false;
 let isParagraphMarkersEnabled = true;
 let paragraphAnalyzeAbortController = null;
 const paragraphAnalysisCache = new Map();
+const paragraphSavedEditsMap = new Map();
 
 const errorBox = document.getElementById("error-box");
 const warningBox = document.getElementById("warning-box");
@@ -332,7 +342,11 @@ let isTreeAiNoteOpen = false;
 let aiCorrectAbortController = null;
 
 let isTreeEditMode = false;
+let currentTreeBaseType = "base";
+let currentTreeBaseOverrides = [];
 let currentTreeOverrides = [];
+let currentChunkOps = [];
+let currentEditActionOrder = [];
 let treeEditSelectedSource = null;
 let isTreeEditDetailOpen = false;
 let treeEditDetailTokenId = null;
@@ -609,7 +623,8 @@ exampleBook = initExampleBook({
     return {
       text: currentRenderedText,
       pattern: currentRenderedPattern,
-      grammarCheck: currentRenderedGrammarCheck
+      grammarCheck: currentRenderedGrammarCheck,
+      editState: buildCurrentEditStateSnapshot()
     };
   },
   getParagraphEntry: () => {
@@ -645,11 +660,20 @@ exampleBook = initExampleBook({
     return {
       text: fullText,
       pattern: `パラグラフ（${paragraphSentences.length}文）`,
-      tags: Array.from(tagSet)
+      tags: Array.from(tagSet),
+      paragraphEdits: buildParagraphEditsSnapshot()
     };
   },
   onSelect: (selectedText, opts = {}) => {
     pendingStudyModeStartAfterAnalyze = Boolean(opts && opts.startStudyMode);
+    const hasRestore = Boolean(opts && (opts.editState || opts.paragraphEdits));
+    pendingExampleBookRestore = hasRestore
+      ? {
+        text: normalizeEnglishInput(selectedText),
+        editState: opts.editState || null,
+        paragraphEdits: opts.paragraphEdits || null
+      }
+      : null;
     inputText.value = selectedText;
     if (!analyzeBtn.disabled) {
       analyzeBtn.click();
@@ -3109,15 +3133,20 @@ function saveCurrentParagraphSentenceState() {
   if (!currentBaseAnalysis) return;
 
   paragraphAnalysisCache.set(loadedParagraphIndex, {
-    originalBaseAnalysis: currentOriginalBaseAnalysis || currentBaseAnalysis,
+    originalBaseAnalysis: currentOriginalBaseAnalysis,
     baseAnalysis: currentBaseAnalysis,
     aiAnalysis: currentAiAnalysis,
-    manualOverrides: currentTreeOverrides.map((o) => ({ ...o })),
+    baseType: currentTreeBaseType,
+    baseOverrides: cloneOverrideList(currentTreeBaseOverrides),
+    manualOverrides: cloneOverrideList(currentTreeOverrides),
+    chunkOps: cloneChunkOpsList(currentChunkOps),
+    actionOrder: cloneActionOrderList(currentEditActionOrder),
     chunkAnalysisSource: currentChunkAnalysisSource,
     treeAnalysisSource: currentTreeAnalysisSource,
     interpretationKey: currentInterpretationKey
   });
   updateParagraphPreviewSentence(loadedParagraphIndex);
+  if (exampleBook) exampleBook.syncCurrentEntry();
 }
 
 function setParagraphPreviewOpen(open, options = {}) {
@@ -3154,6 +3183,7 @@ function resetParagraphNavState() {
   currentParagraphIndex = 0;
   loadedParagraphIndex = -1;
   paragraphAnalysisCache.clear();
+  paragraphSavedEditsMap.clear();
   paragraphTabPill.reset();
   setParagraphPreviewOpen(false, { animate: false });
   if (paragraphSentenceTabs) {
@@ -3329,12 +3359,22 @@ function applyCachedParagraphSentence(entry, index) {
   setAiCorrectControlsDisabled(false);
 
   loadedParagraphIndex = index;
-  currentOriginalBaseAnalysis = entry.originalBaseAnalysis || entry.baseAnalysis;
+  currentOriginalBaseAnalysis =
+    entry.originalBaseAnalysis !== undefined
+      ? entry.originalBaseAnalysis
+      : entry.baseAnalysis;
   currentBaseAnalysis = entry.baseAnalysis;
   currentAiAnalysis = entry.aiAnalysis || null;
-  currentTreeOverrides = Array.isArray(entry.manualOverrides)
-    ? entry.manualOverrides.map((o) => ({ ...o }))
-    : [];
+  currentTreeBaseOverrides = cloneOverrideList(entry.baseOverrides);
+  currentTreeBaseType =
+    entry.baseType === "ai" && currentTreeBaseOverrides.length > 0 ? "ai" : "base";
+  currentTreeOverrides = cloneOverrideList(entry.manualOverrides);
+  currentChunkOps = cloneChunkOpsList(entry.chunkOps);
+  currentEditActionOrder = buildEditActionOrder(
+    currentTreeOverrides,
+    currentChunkOps,
+    entry.actionOrder
+  );
   const savedChunkSource = entry.chunkAnalysisSource || entry.analysisSource;
   const savedTreeSource = entry.treeAnalysisSource || entry.analysisSource;
   currentChunkAnalysisSource =
@@ -3345,9 +3385,11 @@ function applyCachedParagraphSentence(entry, index) {
   isChunkAiNoteOpen = false;
   isTreeAiNoteOpen = false;
 
-  if (isTreeEditMode && currentTreeAnalysisSource === "ai") {
-    currentChunkAnalysisSource = "base";
-    currentTreeAnalysisSource = "base";
+  if (
+    isTreeEditMode &&
+    (currentChunkAnalysisSource === "ai" || currentTreeAnalysisSource === "ai")
+  ) {
+    inheritAiIntoEditBase();
   }
 
   updateAiCorrectionUi();
@@ -3409,13 +3451,24 @@ async function selectParagraphSentence(targetIndex, options = {}) {
 
   try {
     const sentenceText = paragraphSentences[targetIndex];
+    const savedEdit = paragraphSavedEditsMap.get(targetIndex) || null;
+    const reqBody = { text: sentenceText };
+    if (savedEdit) {
+      const sBase = stripBatchIdsFromOverrides(savedEdit.baseOverrides);
+      const sOv = stripBatchIdsFromOverrides(savedEdit.overrides);
+      const sOps = stripBatchIdsFromChunkOps(savedEdit.chunkOps);
+      if (sBase.length > 0) reqBody.base_overrides = sBase;
+      if (sOv.length > 0) reqBody.overrides = sOv;
+      if (sOps.length > 0) reqBody.chunk_ops = sOps;
+    }
+
     const response = await fetch(`${API_BASE_URL}/analyze/english`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify({ text: sentenceText }),
+      body: JSON.stringify(reqBody),
       signal: controller.signal
     });
 
@@ -3437,14 +3490,31 @@ async function selectParagraphSentence(targetIndex, options = {}) {
     serverStatus.className = "status-badge online";
     statusText.textContent = "サーバー準備完了";
 
+    const restoredBaseOv = savedEdit ? cloneOverrideList(savedEdit.baseOverrides) : [];
+    const restoredManualOv = savedEdit ? cloneOverrideList(savedEdit.overrides) : [];
+    const restoredChunkOps = savedEdit ? cloneChunkOpsList(savedEdit.chunkOps) : [];
     const entry = {
-      originalBaseAnalysis: data,
+      originalBaseAnalysis: savedEdit ? null : data,
       baseAnalysis: data,
       aiAnalysis: null,
-      manualOverrides: [],
+      baseType:
+        savedEdit && savedEdit.baseType === "ai" && restoredBaseOv.length > 0
+          ? "ai"
+          : "base",
+      baseOverrides: restoredBaseOv,
+      manualOverrides: restoredManualOv,
+      chunkOps: restoredChunkOps,
+      actionOrder: savedEdit
+        ? buildEditActionOrder(
+          restoredManualOv,
+          restoredChunkOps,
+          savedEdit.actionOrder
+        )
+        : [],
       chunkAnalysisSource: "base",
       treeAnalysisSource: "base",
-      interpretationKey: "tough"
+      interpretationKey:
+        savedEdit && savedEdit.interpretationKey ? savedEdit.interpretationKey : "tough"
     };
     paragraphAnalysisCache.set(targetIndex, entry);
     updateParagraphPreviewSentence(targetIndex);
@@ -3962,7 +4032,7 @@ function initCrossHighlight() {
     if (activeHighlightIds.length === 0) return;
     if (
       e.target.closest(
-        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary, .tool-dock-toggle, .tree-edit-mode-btn, .tree-edit-bar, .edit-role-bar, .edit-role-btn, .chunk-edit-trigger-wrap"
+        ".chunk-hl-item, .chunk-toggle-btn, .tree-hl-item, .grammar-hl-item, .token-hl-row, .translation-hl-item, .translation-trigger-btn, .translation-toggle-btn, .speech-player-bar, .speech-toggle-trigger-btn, .zoom-controls, .ai-source-tabs, .ai-note-toggle-btn, .coref-toggle-trigger-btn, .coref-map-panel, .example-save-btn, .interpretation-tabs, .collapsible-summary, .tool-dock-toggle, .tree-edit-mode-btn, .tree-edit-bar, .edit-role-bar, .edit-role-btn, .edit-struct-bar, .edit-struct-btn, .edit-split-select, .edit-detail-panel, .edit-detail-toggle-btn, .edit-detail-select, .edit-detail-apply-btn, .chunk-edit-trigger-wrap"
       )
     ) {
       return;
@@ -4984,9 +5054,24 @@ function prepareTranslationForInterpretation(viewData, fullText, displayChunks, 
   const validTokens = tokens.filter((t) => t && t.pos !== "PUNCT");
   const punctContext = buildTranslationPunctContext(tokens);
   const isAiView = currentChunkAnalysisSource === "ai";
-  const isManualView = !isAiView && currentTreeOverrides.length > 0;
+  const isManualView =
+    !isAiView &&
+    (currentTreeBaseOverrides.length > 0 ||
+      currentTreeOverrides.length > 0 ||
+      currentChunkOps.length > 0);
   const manualSig = isManualView
-    ? `manual:${currentTreeOverrides.map((o) => `${o.token_id}>${o.head_id}${o.dep ? `:${o.dep}` : ""}${o.pos ? `@${o.pos}` : ""}${o.tag ? `#${o.tag}` : ""}`).join(",")}`
+    ? [
+      `manual:${currentTreeBaseType}`,
+      currentTreeBaseOverrides
+        .map((o) => `${o.token_id}>${o.head_id}${o.dep ? `:${o.dep}` : ""}${o.pos ? `@${o.pos}` : ""}${o.tag ? `#${o.tag}` : ""}`)
+        .join(","),
+      currentTreeOverrides
+        .map((o) => `${o.token_id}>${o.head_id}${o.dep ? `:${o.dep}` : ""}${o.pos ? `@${o.pos}` : ""}${o.tag ? `#${o.tag}` : ""}`)
+        .join(","),
+      currentChunkOps
+        .map((op) => `${op.op}:${op.start}-${op.end}${op.split_after !== undefined ? `@${op.split_after}` : ""}`)
+        .join(",")
+    ].join("|")
     : "";
   const interpKey = viewData.key || interpretationLabel || "default";
   const pattern = viewData.pattern || "";
@@ -5566,7 +5651,14 @@ function updateAiCorrectionUi(options = {}) {
     treeAiSourceTabs.classList.toggle("hidden", !hasAi);
   }
 
+  const hasManualEdits =
+    currentTreeOverrides.length > 0 || currentChunkOps.length > 0;
+  const baseTabLabel = hasManualEdits
+    ? (currentTreeBaseType === "ai" ? "AI+手動編集" : "手動編集")
+    : "通常解析";
+
   if (sourceBaseBtn) {
+    sourceBaseBtn.textContent = baseTabLabel;
     sourceBaseBtn.classList.toggle("active", !isChunkAiActive);
     sourceBaseBtn.setAttribute("aria-pressed", String(!isChunkAiActive));
   }
@@ -5575,6 +5667,7 @@ function updateAiCorrectionUi(options = {}) {
     sourceAiBtn.setAttribute("aria-pressed", String(isChunkAiActive));
   }
   if (treeSourceBaseBtn) {
+    treeSourceBaseBtn.textContent = baseTabLabel;
     treeSourceBaseBtn.classList.toggle("active", !isTreeAiActive);
     treeSourceBaseBtn.setAttribute("aria-pressed", String(!isTreeAiActive));
   }
@@ -5661,7 +5754,7 @@ function updateAiCorrectionUi(options = {}) {
   };
 
   const baseView = resolveAnalysisViewData(
-    currentBaseAnalysis,
+    currentOriginalBaseAnalysis || currentBaseAnalysis,
     currentInterpretationKey
   ).viewData;
   const aiView = resolveAnalysisViewData(
@@ -5767,7 +5860,7 @@ function switchChunkAnalysisSource(targetSource) {
   if (targetSource === "base" && !currentBaseAnalysis) return;
 
   if (targetSource === "ai" && isTreeEditMode) {
-    setTreeEditMode(false, { animate: false });
+    setTreeEditMode(false, { animate: false, keepSource: true });
   }
   clearAiCorrectError();
   currentChunkAnalysisSource = targetSource;
@@ -5789,7 +5882,7 @@ function switchTreeAnalysisSource(targetSource) {
   if (targetSource === "base" && !currentBaseAnalysis) return;
 
   if (targetSource === "ai" && isTreeEditMode) {
-    setTreeEditMode(false, { animate: false });
+    setTreeEditMode(false, { animate: false, keepSource: true });
   }
   clearAiCorrectError();
   currentTreeAnalysisSource = targetSource;
@@ -5878,19 +5971,30 @@ async function runAiCorrection(triggerOrigin = "chunk") {
       }
     }
 
+    if (currentTreeBaseType === "ai") {
+      if (currentOriginalBaseAnalysis) {
+        currentBaseAnalysis = currentOriginalBaseAnalysis;
+      }
+      currentTreeBaseType = "base";
+      currentTreeBaseOverrides = [];
+      currentTreeOverrides = [];
+      currentChunkOps = [];
+      currentEditActionOrder = [];
+    }
     currentAiAnalysis = data;
     currentChunkAnalysisSource = "ai";
     currentTreeAnalysisSource = "ai";
     isChunkAiNoteOpen = triggerOrigin === "chunk";
     isTreeAiNoteOpen = triggerOrigin === "tree";
     if (isTreeEditMode) {
-      setTreeEditMode(false, { animate: false });
+      setTreeEditMode(false, { animate: false, keepSource: true });
     }
     aiCorrectAbortController = null;
     setAiCorrectLoadingVisible(false);
     setAiCorrectControlsDisabled(false);
 
     updateAiCorrectionUi();
+    updateTreeEditUi();
     renderEnglishAnalysisView(currentAiAnalysis, currentInterpretationKey, {
       preserveViewState: true
     });
@@ -6115,6 +6219,413 @@ function getCurrentTreeTokenById(tokenId) {
   return toks.find((t) => t && t.id === tokenId) || null;
 }
 
+function cloneOverrideList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((o) => o && Number.isInteger(o.token_id) && Number.isInteger(o.head_id))
+    .map((o) => ({
+      token_id: o.token_id,
+      head_id: o.head_id,
+      ...(o.dep ? { dep: o.dep } : {}),
+      ...(o.pos ? { pos: o.pos } : {}),
+      ...(o.tag ? { tag: o.tag } : {}),
+      ...(o.batchId !== undefined ? { batchId: o.batchId } : {})
+    }));
+}
+
+function stripBatchIdsFromOverrides(list) {
+  return cloneOverrideList(list).map(({ batchId, ...rest }) => rest);
+}
+
+function cloneChunkOpsList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(
+      (item) =>
+        item &&
+        (item.op === "split" || item.op === "merge") &&
+        Number.isInteger(item.start) &&
+        Number.isInteger(item.end) &&
+        item.start <= item.end
+    )
+    .map((item) => ({
+      op: item.op,
+      start: item.start,
+      end: item.end,
+      ...(item.op === "split" && Number.isInteger(item.split_after)
+        ? { split_after: item.split_after }
+        : {}),
+      ...(item.batchId !== undefined ? { batchId: item.batchId } : {})
+    }));
+}
+
+function stripBatchIdsFromChunkOps(list) {
+  return cloneChunkOpsList(list).map(({ batchId, ...rest }) => rest);
+}
+
+function cloneActionOrderList(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(
+      (item) =>
+        item &&
+        (item.kind === "dep" || item.kind === "chunk") &&
+        item.batchId !== undefined
+    )
+    .map((item) => ({
+      kind: item.kind,
+      batchId: String(item.batchId)
+    }));
+}
+
+function buildEditActionOrder(overrides, chunkOps, savedOrder = []) {
+  const depBatches = [];
+  const depSeen = new Set();
+  (Array.isArray(overrides) ? overrides : []).forEach((o, idx) => {
+    const bid = o.batchId !== undefined ? String(o.batchId) : `dep_${idx}`;
+    o.batchId = bid;
+    if (!depSeen.has(bid)) {
+      depSeen.add(bid);
+      depBatches.push(bid);
+    }
+  });
+
+  const chunkBatches = [];
+  const chunkSeen = new Set();
+  (Array.isArray(chunkOps) ? chunkOps : []).forEach((op, idx) => {
+    const bid = op.batchId !== undefined ? String(op.batchId) : `chunk_${idx}`;
+    op.batchId = bid;
+    if (!chunkSeen.has(bid)) {
+      chunkSeen.add(bid);
+      chunkBatches.push(bid);
+    }
+  });
+
+  const result = [];
+  const used = new Set();
+  cloneActionOrderList(savedOrder).forEach((entry) => {
+    const exists =
+      (entry.kind === "dep" && depSeen.has(entry.batchId)) ||
+      (entry.kind === "chunk" && chunkSeen.has(entry.batchId));
+    const key = `${entry.kind}:${entry.batchId}`;
+    if (exists && !used.has(key)) {
+      used.add(key);
+      result.push(entry);
+    }
+  });
+
+  depBatches.forEach((bid) => {
+    const key = `dep:${bid}`;
+    if (!used.has(key)) {
+      used.add(key);
+      result.push({ kind: "dep", batchId: bid });
+    }
+  });
+  chunkBatches.forEach((bid) => {
+    const key = `chunk:${bid}`;
+    if (!used.has(key)) {
+      used.add(key);
+      result.push({ kind: "chunk", batchId: bid });
+    }
+  });
+  return result;
+}
+
+function extractAiBaseOverrides(aiData, origData) {
+  if (!aiData || typeof aiData !== "object") return [];
+  const aiView = resolveAnalysisViewData(aiData, "tough").viewData;
+  const origView = origData ? resolveAnalysisViewData(origData, "tough").viewData : null;
+  const aiTokens = aiView && Array.isArray(aiView.tokens) ? aiView.tokens : [];
+  const origTokens = origView && Array.isArray(origView.tokens) ? origView.tokens : [];
+  const aiById = new Map(
+    aiTokens.filter((t) => t && Number.isInteger(t.id)).map((t) => [t.id, t])
+  );
+  const origById = new Map(
+    origTokens.filter((t) => t && Number.isInteger(t.id)).map((t) => [t.id, t])
+  );
+
+  const applied =
+    aiData.ai_correction && Array.isArray(aiData.ai_correction.applied_changes)
+      ? aiData.ai_correction.applied_changes
+      : [];
+  const out = [];
+  const seen = new Set();
+
+  applied.forEach((item) => {
+    if (!item || !Number.isInteger(item.id) || seen.has(item.id)) return;
+    const tid = item.id;
+    const changes = item.changes && typeof item.changes === "object" ? item.changes : {};
+    const aiTok = aiById.get(tid);
+    const origTok = origById.get(tid);
+    const headId =
+      changes.head_id && Number.isInteger(changes.head_id.after)
+        ? changes.head_id.after
+        : (aiTok && Number.isInteger(aiTok.head_id)
+          ? aiTok.head_id
+          : (origTok && Number.isInteger(origTok.head_id) ? origTok.head_id : tid));
+    const depVal =
+      changes.dep && typeof changes.dep.after === "string"
+        ? changes.dep.after
+        : (aiTok && aiTok.dep ? aiTok.dep : (origTok && origTok.dep ? origTok.dep : ""));
+    const entry = {
+      token_id: tid,
+      head_id: headId
+    };
+    if (depVal) entry.dep = depVal;
+    if (changes.pos && typeof changes.pos.after === "string") {
+      entry.pos = changes.pos.after;
+    }
+    if (changes.tag && typeof changes.tag.after === "string") {
+      entry.tag = changes.tag.after;
+    }
+    seen.add(tid);
+    out.push(entry);
+  });
+
+  if (out.length > 0 || origTokens.length === 0) {
+    return out;
+  }
+
+  aiTokens.forEach((at) => {
+    if (!at || at.pos === "PUNCT" || !Number.isInteger(at.id) || seen.has(at.id)) return;
+    const ot = origById.get(at.id);
+    if (!ot) return;
+    if (
+      at.head_id !== ot.head_id ||
+      at.dep !== ot.dep ||
+      at.pos !== ot.pos ||
+      at.tag !== ot.tag
+    ) {
+      const entry = {
+        token_id: at.id,
+        head_id: at.head_id
+      };
+      if (at.dep) entry.dep = at.dep;
+      if (at.pos !== ot.pos && at.pos) entry.pos = at.pos;
+      if (at.tag !== ot.tag && at.tag) entry.tag = at.tag;
+      seen.add(at.id);
+      out.push(entry);
+    }
+  });
+
+  return out;
+}
+
+function buildCurrentEditStateSnapshot() {
+  if (currentChunkAnalysisSource === "ai" && currentAiAnalysis) {
+    const aiBase = extractAiBaseOverrides(
+      currentAiAnalysis,
+      currentOriginalBaseAnalysis
+    );
+    if (aiBase.length === 0) return null;
+    return {
+      baseType: "ai",
+      baseOverrides: aiBase,
+      overrides: [],
+      chunkOps: [],
+      interpretationKey: currentInterpretationKey
+    };
+  }
+
+  const hasBase = currentTreeBaseOverrides.length > 0;
+  const hasManual = currentTreeOverrides.length > 0 || currentChunkOps.length > 0;
+  if (!hasBase && !hasManual) return null;
+
+  return {
+    baseType: hasBase ? currentTreeBaseType : "base",
+    baseOverrides: cloneOverrideList(currentTreeBaseOverrides),
+    overrides: cloneOverrideList(currentTreeOverrides),
+    chunkOps: cloneChunkOpsList(currentChunkOps),
+    actionOrder: cloneActionOrderList(currentEditActionOrder),
+    interpretationKey: currentInterpretationKey
+  };
+}
+
+function buildEditStateFromParagraphCacheEntry(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const chunkSource = entry.chunkAnalysisSource || entry.analysisSource;
+  if (chunkSource === "ai" && entry.aiAnalysis) {
+    const aiBase = extractAiBaseOverrides(
+      entry.aiAnalysis,
+      entry.originalBaseAnalysis
+    );
+    if (aiBase.length === 0) return null;
+    return {
+      baseType: "ai",
+      baseOverrides: aiBase,
+      overrides: [],
+      chunkOps: [],
+      interpretationKey: entry.interpretationKey || "tough"
+    };
+  }
+
+  const baseOv = cloneOverrideList(entry.baseOverrides);
+  const manualOv = cloneOverrideList(entry.manualOverrides);
+  const chunkOps = cloneChunkOpsList(entry.chunkOps);
+  if (baseOv.length === 0 && manualOv.length === 0 && chunkOps.length === 0) {
+    return null;
+  }
+
+  return {
+    baseType: baseOv.length > 0 && entry.baseType === "ai" ? "ai" : "base",
+    baseOverrides: baseOv,
+    overrides: manualOv,
+    chunkOps,
+    actionOrder: buildEditActionOrder(manualOv, chunkOps, entry.actionOrder),
+    interpretationKey: entry.interpretationKey || "tough"
+  };
+}
+
+function buildParagraphEditsSnapshot() {
+  if (paragraphSentences.length < 2) return null;
+  const out = {};
+  for (let i = 0; i < paragraphSentences.length; i++) {
+    let state = null;
+    if (i === loadedParagraphIndex) {
+      state = buildCurrentEditStateSnapshot();
+    } else if (paragraphAnalysisCache.has(i)) {
+      state = buildEditStateFromParagraphCacheEntry(paragraphAnalysisCache.get(i));
+    } else if (paragraphSavedEditsMap.has(i)) {
+      state = paragraphSavedEditsMap.get(i);
+    }
+    if (state) {
+      out[String(i)] = state;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function getCurrentRawChunks() {
+  if (!currentBaseAnalysis) return [];
+  const { viewData } = resolveAnalysisViewData(
+    currentBaseAnalysis,
+    currentInterpretationKey
+  );
+  return viewData && Array.isArray(viewData.chunks) ? viewData.chunks : [];
+}
+
+function formatSplitSidePreview(tokenIds, tokenById, alignEnd) {
+  const words = tokenIds
+    .map((id) => (tokenById.get(id) ? tokenById.get(id).text : ""))
+    .filter(Boolean);
+  if (words.length <= 2) return words.join(" ");
+  return alignEnd
+    ? `… ${words.slice(-2).join(" ")}`
+    : `${words.slice(0, 2).join(" ")} …`;
+}
+
+function findChunkEditStructContext(tokenIds) {
+  if (!Array.isArray(tokenIds) || tokenIds.length === 0) return null;
+  const toks = getCurrentTreeTokens();
+  const validTokens = toks.filter((t) => t && t.pos !== "PUNCT" && Number.isInteger(t.id));
+  if (validTokens.length === 0) return null;
+
+  const tokenById = new Map(validTokens.map((t) => [t.id, t]));
+  const targetContentIds = tokenIds
+    .filter((id) => tokenById.has(id))
+    .sort((a, b) => a - b);
+  if (targetContentIds.length === 0) return null;
+
+  const targetStart = targetContentIds[0];
+  const targetEnd = targetContentIds[targetContentIds.length - 1];
+  const rawChunks = getCurrentRawChunks();
+
+  function getChunkContentIds(ch) {
+    if (!ch || !Number.isInteger(ch.start) || !Number.isInteger(ch.end)) return [];
+    const ids = [];
+    for (let id = ch.start; id <= ch.end; id++) {
+      if (tokenById.has(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  function searchList(list) {
+    if (!Array.isArray(list)) return null;
+    for (let idx = 0; idx < list.length; idx++) {
+      const ch = list[idx];
+      const ids = getChunkContentIds(ch);
+      if (ids.length === 0) continue;
+      const bStart = ids[0];
+      const bEnd = ids[ids.length - 1];
+
+      if (bStart === targetStart && bEnd === targetEnd) {
+        let leftSibling = null;
+        if (idx > 0) {
+          const leftIds = getChunkContentIds(list[idx - 1]);
+          if (leftIds.length > 0) {
+            leftSibling = {
+              bounds: [leftIds[0], leftIds[leftIds.length - 1]],
+              label: buildTreeEditPhraseLabel(leftIds, list[idx - 1].text || "")
+            };
+          }
+        }
+
+        let rightSibling = null;
+        if (idx + 1 < list.length) {
+          const rightIds = getChunkContentIds(list[idx + 1]);
+          if (rightIds.length > 0) {
+            rightSibling = {
+              bounds: [rightIds[0], rightIds[rightIds.length - 1]],
+              label: buildTreeEditPhraseLabel(rightIds, list[idx + 1].text || "")
+            };
+          }
+        }
+
+        const splitPoints = [];
+        for (let k = 0; k < ids.length - 1; k++) {
+          const leftIds = ids.slice(0, k + 1);
+          const rightIds = ids.slice(k + 1);
+          splitPoints.push({
+            splitAfter: ids[k],
+            label: `${formatSplitSidePreview(leftIds, tokenById, true)}  ／  ${formatSplitSidePreview(rightIds, tokenById, false)}`
+          });
+        }
+
+        return {
+          key: `${bStart}-${bEnd}`,
+          bounds: [bStart, bEnd],
+          contentIds: ids,
+          leftSibling,
+          rightSibling,
+          splitPoints
+        };
+      }
+
+      if (
+        bStart <= targetStart &&
+        targetEnd <= bEnd &&
+        Array.isArray(ch.sub_chunks) &&
+        ch.sub_chunks.length > 0
+      ) {
+        const found = searchList(ch.sub_chunks);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  return searchList(rawChunks);
+}
+
+function inheritAiIntoEditBase() {
+  if (!currentAiAnalysis) return false;
+  const aiBase = extractAiBaseOverrides(
+    currentAiAnalysis,
+    currentOriginalBaseAnalysis
+  );
+  currentTreeBaseOverrides = aiBase;
+  currentTreeBaseType = aiBase.length > 0 ? "ai" : "base";
+  currentTreeOverrides = [];
+  currentChunkOps = [];
+  currentEditActionOrder = [];
+  currentBaseAnalysis = currentAiAnalysis;
+  currentChunkAnalysisSource = "base";
+  currentTreeAnalysisSource = "base";
+  isChunkAiNoteOpen = false;
+  isTreeAiNoteOpen = false;
+  return true;
+}
+
 function buildTreeEditPhraseLabel(tokenIds, fallbackLabel = "") {
   const toks = getCurrentTreeTokens();
   const idSet = new Set(tokenIds);
@@ -6317,17 +6828,17 @@ function canConnectTreeEditEntities(sourceEntity, targetEntity) {
 }
 
 function getTreeEditActionCount() {
-  if (currentTreeOverrides.length === 0) return 0;
-  const seenBatches = new Set();
-  let count = 0;
+  if (currentEditActionOrder.length > 0) {
+    return currentEditActionOrder.length;
+  }
+  const seen = new Set();
   currentTreeOverrides.forEach((o, idx) => {
-    const key = o.batchId !== undefined ? `b:${o.batchId}` : `i:${idx}`;
-    if (!seenBatches.has(key)) {
-      seenBatches.add(key);
-      count += 1;
-    }
+    seen.add(`d:${o.batchId !== undefined ? o.batchId : idx}`);
   });
-  return count;
+  currentChunkOps.forEach((op, idx) => {
+    seen.add(`c:${op.batchId !== undefined ? op.batchId : idx}`);
+  });
+  return seen.size;
 }
 
 function clearTreeEditDragLayer() {
@@ -6600,6 +7111,69 @@ function setTreeEditDetailOpen(open) {
   }
 }
 
+function updateChunkEditStructBar(forcePopulate = false) {
+  if (!chunkEditStructBar) return;
+  if (!isTreeEditMode || !treeEditSelectedSource) {
+    chunkEditStructBar.classList.add("hidden");
+    if (chunkEditSplitSelect) {
+      chunkEditSplitSelect.dataset.targetKey = "";
+    }
+    return;
+  }
+
+  const ctx = findChunkEditStructContext(treeEditSelectedSource.tokenIds);
+  if (!ctx) {
+    chunkEditStructBar.classList.add("hidden");
+    if (chunkEditSplitSelect) {
+      chunkEditSplitSelect.dataset.targetKey = "";
+    }
+    return;
+  }
+
+  const canMergeLeft = Boolean(ctx.leftSibling);
+  const canMergeRight = Boolean(ctx.rightSibling);
+  const canSplit = ctx.splitPoints.length > 0;
+
+  if (!canMergeLeft && !canMergeRight && !canSplit) {
+    chunkEditStructBar.classList.add("hidden");
+    return;
+  }
+
+  chunkEditStructBar.classList.remove("hidden");
+
+  if (chunkEditMergeLeftBtn) {
+    chunkEditMergeLeftBtn.disabled = isTreeEditBusy || !canMergeLeft;
+    chunkEditMergeLeftBtn.title = canMergeLeft
+      ? `左の「${ctx.leftSibling.label}」と1つのチャンクに結合`
+      : "左に結合できるチャンクがありません";
+  }
+  if (chunkEditMergeRightBtn) {
+    chunkEditMergeRightBtn.disabled = isTreeEditBusy || !canMergeRight;
+    chunkEditMergeRightBtn.title = canMergeRight
+      ? `右の「${ctx.rightSibling.label}」と1つのチャンクに結合`
+      : "右に結合できるチャンクがありません";
+  }
+  if (chunkEditSplitGroup) {
+    chunkEditSplitGroup.classList.toggle("hidden", !canSplit);
+  }
+  if (chunkEditSplitSelect && canSplit) {
+    if (forcePopulate || chunkEditSplitSelect.dataset.targetKey !== ctx.key) {
+      chunkEditSplitSelect.innerHTML = "";
+      ctx.splitPoints.forEach((pt) => {
+        const opt = document.createElement("option");
+        opt.value = String(pt.splitAfter);
+        opt.textContent = pt.label;
+        chunkEditSplitSelect.appendChild(opt);
+      });
+      chunkEditSplitSelect.dataset.targetKey = ctx.key;
+    }
+    chunkEditSplitSelect.disabled = isTreeEditBusy;
+  }
+  if (chunkEditSplitBtn) {
+    chunkEditSplitBtn.disabled = isTreeEditBusy || !canSplit;
+  }
+}
+
 function updateTreeEditRoleBar(forcePopulateDetail = false) {
   const showBar = Boolean(isTreeEditMode && treeEditSelectedSource !== null);
   const targetText = showBar
@@ -6620,6 +7194,7 @@ function updateTreeEditRoleBar(forcePopulateDetail = false) {
     });
   });
 
+  updateChunkEditStructBar(forcePopulateDetail);
   updateTreeEditDetailPanel(forcePopulateDetail);
 }
 
@@ -6692,7 +7267,9 @@ function syncTreeEditOverlay() {
 
 function updateTreeEditUi() {
   const actionCount = getTreeEditActionCount();
-  const hasOverrides = actionCount > 0;
+  const hasManual = actionCount > 0;
+  const hasAiBase =
+    currentTreeBaseType === "ai" && currentTreeBaseOverrides.length > 0;
   const hasAnalysis = Boolean(currentBaseAnalysis && currentBaseAnalysis.text);
 
   [treeEditModeBtn, chunkEditModeBtn].forEach((btn) => {
@@ -6701,6 +7278,9 @@ function updateTreeEditUi() {
     btn.setAttribute("aria-pressed", String(isTreeEditMode));
     btn.disabled = !hasAnalysis;
   });
+  [treeEditBaseBadge, chunkEditBaseBadge].forEach((badge) => {
+    if (badge) badge.classList.toggle("hidden", !hasAiBase);
+  });
   [treeEditCount, chunkEditCount].forEach((el) => {
     if (el) el.textContent = `手動変更: ${actionCount}件`;
   });
@@ -6708,10 +7288,12 @@ function updateTreeEditUi() {
     if (el) el.classList.toggle("hidden", !isTreeEditBusy);
   });
   [treeEditUndoBtn, chunkEditUndoBtn].forEach((btn) => {
-    if (btn) btn.disabled = isTreeEditBusy || !hasOverrides;
+    if (btn) btn.disabled = isTreeEditBusy || !hasManual;
   });
   [treeEditResetBtn, chunkEditResetBtn].forEach((btn) => {
-    if (btn) btn.disabled = isTreeEditBusy || !hasOverrides;
+    if (!btn) return;
+    btn.disabled = isTreeEditBusy || (!hasManual && !hasAiBase);
+    btn.textContent = hasAiBase && hasManual ? "AI補正に戻す" : "自動解析に戻す";
   });
   [treeEditExitBtn, chunkEditExitBtn].forEach((btn) => {
     if (btn) btn.disabled = isTreeEditBusy;
@@ -6725,6 +7307,7 @@ function updateTreeEditUi() {
 function setTreeEditMode(active, options = {}) {
   const nextActive = Boolean(active);
   const animate = options.animate !== false;
+  const keepSource = Boolean(options && options.keepSource);
 
   if (nextActive) {
     if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
@@ -6739,10 +7322,17 @@ function setTreeEditMode(active, options = {}) {
     isTreeEditMode = true;
 
     if (currentChunkAnalysisSource === "ai" || currentTreeAnalysisSource === "ai") {
-      currentChunkAnalysisSource = "base";
-      currentTreeAnalysisSource = "base";
-      isChunkAiNoteOpen = false;
-      isTreeAiNoteOpen = false;
+      const hasExistingAiManual =
+        currentTreeBaseType === "ai" &&
+        (currentTreeOverrides.length > 0 || currentChunkOps.length > 0);
+      if (hasExistingAiManual) {
+        currentChunkAnalysisSource = "base";
+        currentTreeAnalysisSource = "base";
+        isChunkAiNoteOpen = false;
+        isTreeAiNoteOpen = false;
+      } else {
+        inheritAiIntoEditBase();
+      }
       updateAiCorrectionUi();
       renderEnglishAnalysisView(currentBaseAnalysis, currentInterpretationKey, {
         preserveViewState: true
@@ -6763,6 +7353,23 @@ function setTreeEditMode(active, options = {}) {
     isTreeEditDetailOpen = false;
     isTreeEditMode = false;
     clearTreeEditError();
+
+    const hasManual =
+      currentTreeOverrides.length > 0 || currentChunkOps.length > 0;
+    if (currentTreeBaseType === "ai" && !hasManual && currentAiAnalysis) {
+      if (currentOriginalBaseAnalysis) {
+        currentBaseAnalysis = currentOriginalBaseAnalysis;
+      }
+      currentTreeBaseType = "base";
+      currentTreeBaseOverrides = [];
+      if (!keepSource) {
+        currentChunkAnalysisSource = "ai";
+        currentTreeAnalysisSource = "ai";
+        updateAiCorrectionUi();
+        saveCurrentParagraphSentenceState();
+      }
+    }
+
     if (treeEditBar) {
       setSmoothCollapseOpen(treeEditBar, false, { animate });
     }
@@ -6777,7 +7384,11 @@ function resetTreeEditState() {
   abortActiveTreeEdit();
   cancelTreeEditDrag();
   currentOriginalBaseAnalysis = null;
+  currentTreeBaseType = "base";
+  currentTreeBaseOverrides = [];
   currentTreeOverrides = [];
+  currentChunkOps = [];
+  currentEditActionOrder = [];
   treeEditSelectedSource = null;
   treeEditDetailTokenId = null;
   isTreeEditDetailOpen = false;
@@ -6864,32 +7475,81 @@ function drawChunkEditDragArrow(startX, startY, endX, endY, isValidTarget) {
   );
 }
 
-async function applyTreeOverrides(nextOverrides) {
+async function applyEditState(nextState = {}) {
   if (!currentBaseAnalysis || !currentBaseAnalysis.text) return;
 
-  const preserved = Array.isArray(nextOverrides)
-    ? nextOverrides.map((o) => ({
-      token_id: o.token_id,
-      head_id: o.head_id,
-      ...(o.dep ? { dep: o.dep } : {}),
-      ...(o.pos ? { pos: o.pos } : {}),
-      ...(o.tag ? { tag: o.tag } : {}),
-      ...(o.batchId !== undefined ? { batchId: o.batchId } : {})
-    }))
-    : [];
-  const sanitized = preserved.map((o) => ({
-    token_id: o.token_id,
-    head_id: o.head_id,
-    ...(o.dep ? { dep: o.dep } : {}),
-    ...(o.pos ? { pos: o.pos } : {}),
-    ...(o.tag ? { tag: o.tag } : {})
-  }));
+  const preservedBase = cloneOverrideList(
+    nextState.baseOverrides !== undefined
+      ? nextState.baseOverrides
+      : currentTreeBaseOverrides
+  );
+  const sanitizedBase = stripBatchIdsFromOverrides(preservedBase);
+  const nextBaseType =
+    (nextState.baseType !== undefined ? nextState.baseType : currentTreeBaseType) === "ai" &&
+    preservedBase.length > 0
+      ? "ai"
+      : "base";
 
-  if (sanitized.length === 0 && currentOriginalBaseAnalysis) {
+  const preservedOverrides = cloneOverrideList(
+    nextState.overrides !== undefined ? nextState.overrides : currentTreeOverrides
+  );
+  const sanitizedOverrides = stripBatchIdsFromOverrides(preservedOverrides);
+
+  const preservedChunkOps = cloneChunkOpsList(
+    nextState.chunkOps !== undefined ? nextState.chunkOps : currentChunkOps
+  );
+  const sanitizedChunkOps = stripBatchIdsFromChunkOps(preservedChunkOps);
+
+  const preservedOrder = buildEditActionOrder(
+    preservedOverrides,
+    preservedChunkOps,
+    nextState.actionOrder !== undefined
+      ? nextState.actionOrder
+      : currentEditActionOrder
+  );
+
+  if (
+    sanitizedBase.length === 0 &&
+    sanitizedOverrides.length === 0 &&
+    sanitizedChunkOps.length === 0 &&
+    currentOriginalBaseAnalysis
+  ) {
     abortActiveTreeEdit();
     clearTreeEditError();
+    currentTreeBaseType = "base";
+    currentTreeBaseOverrides = [];
     currentTreeOverrides = [];
+    currentChunkOps = [];
+    currentEditActionOrder = [];
     currentBaseAnalysis = currentOriginalBaseAnalysis;
+    currentChunkAnalysisSource = "base";
+    currentTreeAnalysisSource = "base";
+    treeEditSelectedSource = null;
+    treeEditDetailTokenId = null;
+    isTreeEditDetailOpen = false;
+    updateAiCorrectionUi();
+    updateTreeEditUi();
+    renderEnglishAnalysisView(currentBaseAnalysis, currentInterpretationKey, {
+      preserveViewState: true
+    });
+    saveCurrentParagraphSentenceState();
+    return;
+  }
+
+  if (
+    nextBaseType === "ai" &&
+    sanitizedOverrides.length === 0 &&
+    sanitizedChunkOps.length === 0 &&
+    currentAiAnalysis
+  ) {
+    abortActiveTreeEdit();
+    clearTreeEditError();
+    currentTreeBaseType = "ai";
+    currentTreeBaseOverrides = preservedBase;
+    currentTreeOverrides = [];
+    currentChunkOps = [];
+    currentEditActionOrder = [];
+    currentBaseAnalysis = currentAiAnalysis;
     currentChunkAnalysisSource = "base";
     currentTreeAnalysisSource = "base";
     treeEditSelectedSource = null;
@@ -6919,6 +7579,11 @@ async function applyTreeOverrides(nextOverrides) {
   isTreeEditBusy = true;
   updateTreeEditUi();
 
+  const bodyPayload = { text: targetText };
+  if (sanitizedBase.length > 0) bodyPayload.base_overrides = sanitizedBase;
+  if (sanitizedOverrides.length > 0) bodyPayload.overrides = sanitizedOverrides;
+  if (sanitizedChunkOps.length > 0) bodyPayload.chunk_ops = sanitizedChunkOps;
+
   try {
     const response = await fetch(`${API_BASE_URL}/analyze/english`, {
       method: "POST",
@@ -6926,10 +7591,7 @@ async function applyTreeOverrides(nextOverrides) {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify({
-        text: targetText,
-        overrides: sanitized
-      }),
+      body: JSON.stringify(bodyPayload),
       signal: controller.signal
     });
 
@@ -6953,7 +7615,19 @@ async function applyTreeOverrides(nextOverrides) {
       return;
     }
 
-    currentTreeOverrides = preserved;
+    if (
+      sanitizedBase.length === 0 &&
+      sanitizedOverrides.length === 0 &&
+      sanitizedChunkOps.length === 0
+    ) {
+      currentOriginalBaseAnalysis = data;
+    }
+
+    currentTreeBaseType = nextBaseType;
+    currentTreeBaseOverrides = preservedBase;
+    currentTreeOverrides = preservedOverrides;
+    currentChunkOps = preservedChunkOps;
+    currentEditActionOrder = preservedOrder;
     currentBaseAnalysis = data;
     currentChunkAnalysisSource = "base";
     currentTreeAnalysisSource = "base";
@@ -7024,7 +7698,10 @@ function applyTreeDependencyOverrides(sourceHeadIds, targetHeadId) {
       batchId
     }))
   ];
-  applyTreeOverrides(nextOverrides);
+  applyEditState({
+    overrides: nextOverrides,
+    actionOrder: [...currentEditActionOrder, { kind: "dep", batchId }]
+  });
 }
 
 function applyTreeRoleOverride(entity, roleCode) {
@@ -7044,7 +7721,10 @@ function applyTreeRoleOverride(entity, roleCode) {
         batchId
       }
     ];
-    applyTreeOverrides(nextOverrides);
+    applyEditState({
+      overrides: nextOverrides,
+      actionOrder: [...currentEditActionOrder, { kind: "dep", batchId }]
+    });
     return;
   }
 
@@ -7069,7 +7749,10 @@ function applyTreeRoleOverride(entity, roleCode) {
     return;
   }
 
-  applyTreeOverrides([...currentTreeOverrides, ...newEntries]);
+  applyEditState({
+    overrides: [...currentTreeOverrides, ...newEntries],
+    actionOrder: [...currentEditActionOrder, { kind: "dep", batchId }]
+  });
 }
 
 function applyTreeDetailOverride(tokenId, posOptionVal, depOptionVal) {
@@ -7123,7 +7806,76 @@ function applyTreeDetailOverride(tokenId, posOptionVal, depOptionVal) {
     }
   }
 
-  applyTreeOverrides([...currentTreeOverrides, entry]);
+  applyEditState({
+    overrides: [...currentTreeOverrides, entry],
+    actionOrder: [...currentEditActionOrder, { kind: "dep", batchId }]
+  });
+}
+
+function applyChunkMergeAction(direction) {
+  if (!isTreeEditMode || isTreeEditBusy || !treeEditSelectedSource) return;
+  const ctx = findChunkEditStructContext(treeEditSelectedSource.tokenIds);
+  if (!ctx) return;
+
+  let mergeStart = null;
+  let mergeEnd = null;
+  if (direction === "left" && ctx.leftSibling) {
+    mergeStart = ctx.leftSibling.bounds[0];
+    mergeEnd = ctx.bounds[1];
+  } else if (direction === "right" && ctx.rightSibling) {
+    mergeStart = ctx.bounds[0];
+    mergeEnd = ctx.rightSibling.bounds[1];
+  } else {
+    return;
+  }
+
+  const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const nextChunkOps = [
+    ...currentChunkOps,
+    {
+      op: "merge",
+      start: mergeStart,
+      end: mergeEnd,
+      batchId
+    }
+  ];
+  applyEditState({
+    chunkOps: nextChunkOps,
+    actionOrder: [...currentEditActionOrder, { kind: "chunk", batchId }]
+  });
+}
+
+function applyChunkSplitAction() {
+  if (!isTreeEditMode || isTreeEditBusy || !treeEditSelectedSource || !chunkEditSplitSelect) {
+    return;
+  }
+  const ctx = findChunkEditStructContext(treeEditSelectedSource.tokenIds);
+  if (!ctx || ctx.splitPoints.length === 0) return;
+
+  const splitAfter = Number(chunkEditSplitSelect.value);
+  if (
+    !Number.isInteger(splitAfter) ||
+    splitAfter < ctx.bounds[0] ||
+    splitAfter >= ctx.bounds[1]
+  ) {
+    return;
+  }
+
+  const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const nextChunkOps = [
+    ...currentChunkOps,
+    {
+      op: "split",
+      start: ctx.bounds[0],
+      end: ctx.bounds[1],
+      split_after: splitAfter,
+      batchId
+    }
+  ];
+  applyEditState({
+    chunkOps: nextChunkOps,
+    actionOrder: [...currentEditActionOrder, { kind: "chunk", batchId }]
+  });
 }
 
 function connectTreeEditEntities(sourceEntity, targetEntity) {
@@ -7139,13 +7891,59 @@ function connectTreeEditEntities(sourceEntity, targetEntity) {
 }
 
 function undoLastTreeEditAction() {
-  if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
-  const lastBatchId = currentTreeOverrides[currentTreeOverrides.length - 1].batchId;
-  const nextOverrides =
-    lastBatchId !== undefined
-      ? currentTreeOverrides.filter((o) => o.batchId !== lastBatchId)
-      : currentTreeOverrides.slice(0, -1);
-  applyTreeOverrides(nextOverrides);
+  if (isTreeEditBusy) return;
+  const order = buildEditActionOrder(
+    currentTreeOverrides,
+    currentChunkOps,
+    currentEditActionOrder
+  );
+  if (order.length === 0) return;
+
+  const last = order[order.length - 1];
+  const nextOrder = order.slice(0, -1);
+  if (last.kind === "chunk") {
+    const nextChunkOps = currentChunkOps.filter(
+      (op) => String(op.batchId) !== last.batchId
+    );
+    applyEditState({
+      chunkOps: nextChunkOps,
+      actionOrder: nextOrder
+    });
+  } else {
+    const nextOverrides = currentTreeOverrides.filter(
+      (o) => String(o.batchId) !== last.batchId
+    );
+    applyEditState({
+      overrides: nextOverrides,
+      actionOrder: nextOrder
+    });
+  }
+}
+
+function resetTreeEditActions() {
+  if (isTreeEditBusy) return;
+  const hasManual =
+    currentTreeOverrides.length > 0 || currentChunkOps.length > 0;
+  const hasAiBase =
+    currentTreeBaseType === "ai" && currentTreeBaseOverrides.length > 0;
+
+  if (hasAiBase && hasManual) {
+    applyEditState({
+      baseType: "ai",
+      baseOverrides: currentTreeBaseOverrides,
+      overrides: [],
+      chunkOps: [],
+      actionOrder: []
+    });
+  } else if (hasAiBase || hasManual) {
+    applyEditState({
+      baseType: "base",
+      baseOverrides: [],
+      overrides: [],
+      chunkOps: [],
+      actionOrder: []
+    });
+  }
 }
 
 function initTreeEditControls() {
@@ -7170,12 +7968,23 @@ function initTreeEditControls() {
   });
   [treeEditResetBtn, chunkEditResetBtn].forEach((btn) => {
     if (btn) {
-      btn.addEventListener("click", () => {
-        if (isTreeEditBusy || currentTreeOverrides.length === 0) return;
-        applyTreeOverrides([]);
-      });
+      btn.addEventListener("click", resetTreeEditActions);
     }
   });
+
+  if (chunkEditMergeLeftBtn) {
+    chunkEditMergeLeftBtn.addEventListener("click", () => {
+      applyChunkMergeAction("left");
+    });
+  }
+  if (chunkEditMergeRightBtn) {
+    chunkEditMergeRightBtn.addEventListener("click", () => {
+      applyChunkMergeAction("right");
+    });
+  }
+  if (chunkEditSplitBtn) {
+    chunkEditSplitBtn.addEventListener("click", applyChunkSplitAction);
+  }
 
   [treeEditRoleBar, chunkEditRoleBar].forEach((bar) => {
     if (!bar) return;
@@ -7574,6 +8383,8 @@ initTreeEditControls();
 analyzeBtn.addEventListener("click", async () => {
   const startStudyAfterAnalyze = pendingStudyModeStartAfterAnalyze;
   pendingStudyModeStartAfterAnalyze = false;
+  const restorePayload = pendingExampleBookRestore;
+  pendingExampleBookRestore = null;
 
   const rawText = inputText.value.trim();
   const text = normalizeEnglishInput(rawText);
@@ -7642,6 +8453,38 @@ analyzeBtn.addEventListener("click", async () => {
   const firstSentenceText = targetSentences[0];
   const activeSession = paragraphSessionId;
 
+  const matchedRestore =
+    restorePayload && restorePayload.text === text ? restorePayload : null;
+  if (
+    matchedRestore &&
+    targetSentences.length >= 2 &&
+    matchedRestore.paragraphEdits &&
+    typeof matchedRestore.paragraphEdits === "object"
+  ) {
+    Object.keys(matchedRestore.paragraphEdits).forEach((k) => {
+      const idx = Number(k);
+      if (Number.isInteger(idx) && idx >= 0 && idx < targetSentences.length) {
+        paragraphSavedEditsMap.set(idx, matchedRestore.paragraphEdits[k]);
+      }
+    });
+  }
+
+  const firstEditState = matchedRestore
+    ? (targetSentences.length >= 2
+      ? (paragraphSavedEditsMap.get(0) || null)
+      : (matchedRestore.editState || null))
+    : null;
+
+  const firstReqBody = { text: firstSentenceText };
+  if (firstEditState) {
+    const fBase = stripBatchIdsFromOverrides(firstEditState.baseOverrides);
+    const fOv = stripBatchIdsFromOverrides(firstEditState.overrides);
+    const fOps = stripBatchIdsFromChunkOps(firstEditState.chunkOps);
+    if (fBase.length > 0) firstReqBody.base_overrides = fBase;
+    if (fOv.length > 0) firstReqBody.overrides = fOv;
+    if (fOps.length > 0) firstReqBody.chunk_ops = fOps;
+  }
+
   try {
     // スペルチェック（全体）と1文目のAPI解析を並行実行
     const spellPromise = checkEnglishSpelling(text);
@@ -7652,7 +8495,7 @@ analyzeBtn.addEventListener("click", async () => {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${token}`
       },
-      body: JSON.stringify({ text: firstSentenceText })
+      body: JSON.stringify(firstReqBody)
     });
 
     if (response.status === 401 || response.status === 403) {
@@ -7687,14 +8530,29 @@ analyzeBtn.addEventListener("click", async () => {
       currentParagraphFullText = text;
       currentParagraphIndex = 0;
       loadedParagraphIndex = 0;
+      const fBaseOv = firstEditState ? cloneOverrideList(firstEditState.baseOverrides) : [];
+      const fManualOv = firstEditState ? cloneOverrideList(firstEditState.overrides) : [];
+      const fChunkOps = firstEditState ? cloneChunkOpsList(firstEditState.chunkOps) : [];
       paragraphAnalysisCache.set(0, {
-        originalBaseAnalysis: data,
+        originalBaseAnalysis: firstEditState ? null : data,
         baseAnalysis: data,
         aiAnalysis: null,
-        manualOverrides: [],
+        baseType:
+          firstEditState && firstEditState.baseType === "ai" && fBaseOv.length > 0
+            ? "ai"
+            : "base",
+        baseOverrides: fBaseOv,
+        manualOverrides: fManualOv,
+        chunkOps: fChunkOps,
+        actionOrder: firstEditState
+          ? buildEditActionOrder(fManualOv, fChunkOps, firstEditState.actionOrder)
+          : [],
         chunkAnalysisSource: "base",
         treeAnalysisSource: "base",
-        interpretationKey: "tough"
+        interpretationKey:
+          firstEditState && firstEditState.interpretationKey
+            ? firstEditState.interpretationKey
+            : "tough"
       });
       paragraphSpeechSentenceWords = targetSentences.map((sentence, idx) =>
         buildParagraphSentenceWords(sentence, idx)
@@ -7724,7 +8582,10 @@ analyzeBtn.addEventListener("click", async () => {
       if (paragraphNavBar) paragraphNavBar.classList.remove("hidden");
     }
 
-    renderEnglishResult(data, { forceStudyMode: startStudyAfterAnalyze });
+    renderEnglishResult(data, {
+      forceStudyMode: startStudyAfterAnalyze,
+      restoredEditState: firstEditState
+    });
 
     if (targetSentences.length >= 2) {
       requestAnimationFrame(() => {
@@ -7990,6 +8851,9 @@ function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
             interpretationTabPill.sync({ animate: true });
           }
           currentInterpretationKey = item.key || "tough";
+          if (isTreeEditMode && treeEditSelectedSource !== null) {
+            clearTreeEditSelection();
+          }
           renderEnglishInterpretation(item, data.text, interpLabel, {
             preserveViewState: true
           });
@@ -8025,23 +8889,37 @@ function renderEnglishAnalysisView(data, preferredKey = null, options = {}) {
 
 function renderEnglishResult(data, options = {}) {
   const forceStudyMode = Boolean(options && options.forceStudyMode);
-  currentOriginalBaseAnalysis = data;
+  const restored = options && options.restoredEditState ? options.restoredEditState : null;
+  const restoredBaseOv = restored ? cloneOverrideList(restored.baseOverrides) : [];
+  const restoredManualOv = restored ? cloneOverrideList(restored.overrides) : [];
+  const restoredChunkOps = restored ? cloneChunkOpsList(restored.chunkOps) : [];
+  const preferredInterpKey =
+    restored && restored.interpretationKey ? restored.interpretationKey : "tough";
+
+  currentOriginalBaseAnalysis = restored ? null : data;
   currentBaseAnalysis = data;
   currentAiAnalysis = null;
-  currentTreeOverrides = [];
+  currentTreeBaseType =
+    restored && restored.baseType === "ai" && restoredBaseOv.length > 0 ? "ai" : "base";
+  currentTreeBaseOverrides = restoredBaseOv;
+  currentTreeOverrides = restoredManualOv;
+  currentChunkOps = restoredChunkOps;
+  currentEditActionOrder = restored
+    ? buildEditActionOrder(restoredManualOv, restoredChunkOps, restored.actionOrder)
+    : [];
   treeEditSelectedSource = null;
   treeEditDetailTokenId = null;
   isTreeEditDetailOpen = false;
   currentChunkAnalysisSource = "base";
   currentTreeAnalysisSource = "base";
-  currentInterpretationKey = "tough";
+  currentInterpretationKey = preferredInterpKey;
   isChunkAiNoteOpen = false;
   isTreeAiNoteOpen = false;
   clearAiCorrectError();
   setTreeEditMode(false, { animate: false });
   updateAiCorrectionUi();
   updateTreeEditUi();
-  renderEnglishAnalysisView(data);
+  renderEnglishAnalysisView(data, preferredInterpKey);
   if (forceStudyMode || (studyAutoStartCb && studyAutoStartCb.checked)) {
     setStudyMode(true, { step: 1 });
   } else if (isStudyModeActive) {

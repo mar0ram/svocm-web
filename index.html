@@ -526,6 +526,7 @@
               <div class="tree-edit-bar-top">
                 <div class="tree-edit-status-group">
                   <span class="tree-edit-badge">編集モード</span>
+                  <span id="chunk-edit-base-badge" class="tree-edit-base-badge hidden">AI補正ベース</span>
                   <span id="chunk-edit-count" class="tree-edit-count">手動変更: 0件</span>
                   <span id="chunk-edit-status" class="tree-edit-status hidden" role="status" aria-live="polite">再解析中...</span>
                 </div>
@@ -550,6 +551,17 @@
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
                 </button>
+              </div>
+              <div id="chunk-edit-struct-bar" class="edit-struct-bar hidden" role="group" aria-label="選択中チャンクの分割・結合">
+                <span class="edit-struct-label">区切り調整:</span>
+                <div class="edit-struct-actions">
+                  <button id="chunk-edit-merge-left-btn" class="secondary-btn edit-struct-btn" type="button" disabled>← 左と結合</button>
+                  <button id="chunk-edit-merge-right-btn" class="secondary-btn edit-struct-btn" type="button" disabled>右と結合 →</button>
+                  <div id="chunk-edit-split-group" class="edit-split-group hidden">
+                    <select id="chunk-edit-split-select" class="edit-detail-select edit-split-select" aria-label="チャンクの分割位置"></select>
+                    <button id="chunk-edit-split-btn" class="secondary-btn edit-struct-btn edit-split-btn" type="button" disabled>分割</button>
+                  </div>
+                </div>
               </div>
               <div id="chunk-edit-detail-panel" class="edit-detail-panel hidden" aria-hidden="true">
                 <div class="edit-detail-controls">
@@ -703,6 +715,7 @@
               <div class="tree-edit-bar-top">
                 <div class="tree-edit-status-group">
                   <span class="tree-edit-badge">編集モード</span>
+                  <span id="tree-edit-base-badge" class="tree-edit-base-badge hidden">AI補正ベース</span>
                   <span id="tree-edit-count" class="tree-edit-count">手動変更: 0件</span>
                   <span id="tree-edit-status" class="tree-edit-status hidden" role="status" aria-live="polite">再解析中...</span>
                 </div>

@@ -284,6 +284,19 @@ body.tree-fullscreen-open {
     white-space: nowrap;
 }
 
+.tree-edit-base-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ede9fe;
+    border: 1px solid #c4b5fd;
+    color: #5b21b6;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 .tree-edit-count {
     font-size: 0.8rem;
     font-weight: 700;
@@ -688,6 +701,70 @@ body.tree-fullscreen-open {
     border-color: var(--text-faint);
     color: #ffffff;
     cursor: not-allowed;
+}
+
+/* チャンクの分割・結合コントロール */
+.edit-struct-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 7px 10px;
+    background: #ffffff;
+    border: 1px solid #b5dfd9;
+    border-radius: var(--radius-sm);
+}
+
+.edit-struct-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #115e59;
+    white-space: nowrap;
+}
+
+.edit-struct-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.secondary-btn.edit-struct-btn {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.edit-split-group {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-left: 6px;
+    border-left: 1px solid #d1e7e4;
+}
+
+.edit-detail-select.edit-split-select {
+    height: 28px;
+    font-size: 0.76rem;
+    max-width: 190px;
+}
+
+/* マイ例文帳の手動編集保存済みバッジ */
+.example-book-edited-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: #e6f5f4;
+    border: 1px solid #99d5d2;
+    color: #115e59;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
 }
 
 /* チャンク表示側の編集ステージ・ドラッグ接続線オーバーレイ・カードハイライト */
@@ -4249,6 +4326,24 @@ body.speech-pick-mode #en-tree .tree-hl-token {
 
     .primary-btn.edit-detail-apply-btn {
         width: 100%;
+    }
+
+    .edit-struct-bar {
+        padding: 6px 8px;
+    }
+
+    .edit-split-group {
+        width: 100%;
+        padding-left: 0;
+        padding-top: 6px;
+        border-left: none;
+        border-top: 1px dashed #d1e7e4;
+    }
+
+    .edit-detail-select.edit-split-select {
+        flex: 1 1 140px;
+        width: 100%;
+        max-width: none;
     }
 
     .chunks-section-actions {

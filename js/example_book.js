@@ -97,6 +97,175 @@ export function extractGrammarTags(grammarCheck) {
     return tags;
 }
 
+function sanitizeDependencyOverrideList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    rawList.forEach((item) => {
+        if (!item || typeof item !== "object") return;
+        const tokenId = Number(item.token_id);
+        const headId = Number(item.head_id);
+        if (!Number.isInteger(tokenId) || tokenId < 0) return;
+        if (!Number.isInteger(headId) || headId < 0) return;
+        const entry = {
+            token_id: tokenId,
+            head_id: headId
+        };
+        if (typeof item.dep === "string" && item.dep.trim()) {
+            entry.dep = item.dep.trim();
+        }
+        if (typeof item.pos === "string" && item.pos.trim()) {
+            entry.pos = item.pos.trim();
+        }
+        if (typeof item.tag === "string" && item.tag.trim()) {
+            entry.tag = item.tag.trim();
+        }
+        if (item.batchId !== undefined && item.batchId !== null && String(item.batchId).trim()) {
+            entry.batchId = String(item.batchId).trim();
+        }
+        out.push(entry);
+    });
+    return out;
+}
+
+function sanitizeChunkOpsList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    rawList.forEach((item) => {
+        if (!item || typeof item !== "object") return;
+        const op = typeof item.op === "string" ? item.op.trim().toLowerCase() : "";
+        const start = Number(item.start);
+        const end = Number(item.end);
+        if ((op !== "split" && op !== "merge") || !Number.isInteger(start) || !Number.isInteger(end)) {
+            return;
+        }
+        if (start < 0 || start > end) return;
+        const entry = { op, start, end };
+        if (op === "split") {
+            const splitAfter = Number(item.split_after);
+            if (!Number.isInteger(splitAfter) || splitAfter < start || splitAfter >= end) {
+                return;
+            }
+            entry.split_after = splitAfter;
+        }
+        if (item.batchId !== undefined && item.batchId !== null && String(item.batchId).trim()) {
+            entry.batchId = String(item.batchId).trim();
+        }
+        out.push(entry);
+    });
+    return out;
+}
+
+function sanitizeActionOrderList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const out = [];
+    rawList.forEach((item) => {
+        if (!item || typeof item !== "object") return;
+        const kind = item.kind === "chunk" ? "chunk" : (item.kind === "dep" ? "dep" : "");
+        const batchId =
+            item.batchId !== undefined && item.batchId !== null
+                ? String(item.batchId).trim()
+                : "";
+        if (!kind || !batchId) return;
+        out.push({ kind, batchId });
+    });
+    return out;
+}
+
+function sanitizeEditState(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const baseType = raw.baseType === "ai" ? "ai" : "base";
+    const baseOverrides = sanitizeDependencyOverrideList(raw.baseOverrides);
+    const overrides = sanitizeDependencyOverrideList(raw.overrides);
+    const chunkOps = sanitizeChunkOpsList(raw.chunkOps);
+    const hasEdits =
+        baseOverrides.length > 0 || overrides.length > 0 || chunkOps.length > 0;
+    if (!hasEdits) return null;
+
+    const actionOrder = sanitizeActionOrderList(raw.actionOrder);
+    const interpretationKey =
+        raw.interpretationKey === "extraposed" ? "extraposed" : "tough";
+
+    return {
+        baseType: baseOverrides.length > 0 ? baseType : "base",
+        baseOverrides,
+        overrides,
+        chunkOps,
+        ...(actionOrder.length > 0 ? { actionOrder } : {}),
+        interpretationKey
+    };
+}
+
+function sanitizeParagraphEdits(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const out = {};
+    Object.keys(raw).forEach((key) => {
+        if (!/^\d+$/.test(key)) return;
+        const cleaned = sanitizeEditState(raw[key]);
+        if (cleaned) {
+            out[key] = cleaned;
+        }
+    });
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+function buildEditStateSignature(editState) {
+    const normalized = sanitizeEditState(editState);
+    if (!normalized) return "";
+    return JSON.stringify({
+        baseType: normalized.baseType,
+        baseOverrides: normalized.baseOverrides.map(({ batchId, ...rest }) => rest),
+        overrides: normalized.overrides.map(({ batchId, ...rest }) => rest),
+        chunkOps: normalized.chunkOps.map(({ batchId, ...rest }) => rest),
+        interpretationKey: normalized.interpretationKey
+    });
+}
+
+function buildParagraphEditsSignature(paragraphEdits) {
+    const normalized = sanitizeParagraphEdits(paragraphEdits);
+    if (!normalized) return "";
+    const keys = Object.keys(normalized).sort((a, b) => Number(a) - Number(b));
+    const compact = {};
+    keys.forEach((k) => {
+        compact[k] = buildEditStateSignature(normalized[k]);
+    });
+    return JSON.stringify(compact);
+}
+
+function hasEntryEditDiff(existing, nextEditState, nextParagraphEdits) {
+    if (!existing) return false;
+    if (
+        buildEditStateSignature(existing.editState) !==
+        buildEditStateSignature(nextEditState)
+    ) {
+        return true;
+    }
+    return (
+        buildParagraphEditsSignature(existing.paragraphEdits) !==
+        buildParagraphEditsSignature(nextParagraphEdits)
+    );
+}
+
+function getSavedEditsBadgeLabel(entry) {
+    if (!entry) return "";
+    if (entry.paragraphEdits && Object.keys(entry.paragraphEdits).length > 0) {
+        const count = Object.keys(entry.paragraphEdits).length;
+        return `編集保存 (${count}文)`;
+    }
+    if (entry.editState) {
+        const hasManual =
+            (Array.isArray(entry.editState.overrides) && entry.editState.overrides.length > 0) ||
+            (Array.isArray(entry.editState.chunkOps) && entry.editState.chunkOps.length > 0);
+        if (entry.editState.baseType === "ai" && !hasManual) {
+            return "AI補正保存";
+        }
+        if (entry.editState.baseType === "ai" && hasManual) {
+            return "AI補正＋手動編集";
+        }
+        return "手動編集保存";
+    }
+    return "";
+}
+
 function normalizeEntry(raw) {
     if (!raw || typeof raw !== "object") return null;
     const text = normalizeSentenceKey(raw.text);
@@ -110,6 +279,8 @@ function normalizeEntry(raw) {
         Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0
             ? Number(raw.updatedAt)
             : savedAt;
+    const editState = sanitizeEditState(raw.editState);
+    const paragraphEdits = sanitizeParagraphEdits(raw.paragraphEdits);
 
     return {
         id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : generateEntryId(),
@@ -117,6 +288,8 @@ function normalizeEntry(raw) {
         pattern: typeof raw.pattern === "string" ? raw.pattern.trim() : "",
         tags: sanitizeTags(raw.tags),
         note: typeof raw.note === "string" ? raw.note : "",
+        ...(editState ? { editState } : {}),
+        ...(paragraphEdits ? { paragraphEdits } : {}),
         savedAt,
         updatedAt
     };
@@ -291,11 +464,24 @@ export function initExampleBook(options = {}) {
         const current = getCurrentEntry();
         const key = current ? normalizeSentenceKey(current.text) : "";
         const hasCurrent = Boolean(key);
-        const saved = hasCurrent && Boolean(findEntryByText(key));
+        const existing = hasCurrent ? findEntryByText(key) : null;
+        const saved = Boolean(existing);
+        const hasCurrentDiff =
+            saved &&
+            hasEntryEditDiff(existing, current.editState, current.paragraphEdits);
 
         if (inlineSaveBtn) {
             inlineSaveBtn.disabled = !hasCurrent;
-            updateSaveButtonVisual(inlineSaveBtn, saved, "例文帳に保存", "保存済み");
+            updateSaveButtonVisual(
+                inlineSaveBtn,
+                saved,
+                "例文帳に保存",
+                hasCurrentDiff ? "編集を更新" : "保存済み",
+                "表示中の英文をマイ例文帳に保存",
+                hasCurrentDiff
+                    ? "クリックして現在の編集内容をマイ例文帳へ上書き保存"
+                    : "クリックしてマイ例文帳から解除"
+            );
         }
 
         if (modalSaveCurrentBtn) {
@@ -305,7 +491,11 @@ export function initExampleBook(options = {}) {
                 modalSaveCurrentBtn,
                 saved,
                 "表示中の文を保存",
-                "表示中の文は保存済み"
+                hasCurrentDiff ? "表示中の編集を更新" : "表示中の文は保存済み",
+                "表示中の英文をマイ例文帳に保存",
+                hasCurrentDiff
+                    ? "クリックして現在の編集内容をマイ例文帳へ上書き保存"
+                    : "クリックしてマイ例文帳から解除"
             );
         }
 
@@ -313,15 +503,25 @@ export function initExampleBook(options = {}) {
             const paragraph = getParagraphEntry();
             const paragraphKey = paragraph ? normalizeSentenceKey(paragraph.text) : "";
             const hasParagraph = Boolean(paragraphKey);
-            const paragraphSaved = hasParagraph && Boolean(findEntryByText(paragraphKey));
+            const existingParagraph = hasParagraph ? findEntryByText(paragraphKey) : null;
+            const paragraphSaved = Boolean(existingParagraph);
+            const hasParagraphDiff =
+                paragraphSaved &&
+                hasEntryEditDiff(
+                    existingParagraph,
+                    paragraph.editState,
+                    paragraph.paragraphEdits
+                );
             paragraphSaveBtn.disabled = !hasParagraph;
             updateSaveButtonVisual(
                 paragraphSaveBtn,
                 paragraphSaved,
                 "全文を例文帳に保存",
-                "全文を保存済み",
+                hasParagraphDiff ? "全文の編集を更新" : "全文を保存済み",
                 "パラグラフ全文をマイ例文帳に保存",
-                "クリックしてパラグラフ全文をマイ例文帳から解除"
+                hasParagraphDiff
+                    ? "クリックしてパラグラフ内の編集内容をマイ例文帳へ上書き保存"
+                    : "クリックしてパラグラフ全文をマイ例文帳から解除"
             );
         }
     }
@@ -331,9 +531,70 @@ export function initExampleBook(options = {}) {
         const key = normalizeSentenceKey(entryData.text);
         if (!key) return;
         const targetLabel = labels.targetLabel || "表示中の英文";
+        const nextEditState = sanitizeEditState(entryData.editState);
+        const nextParagraphEdits = sanitizeParagraphEdits(entryData.paragraphEdits);
 
         const existingIndex = entries.findIndex((item) => item.text === key);
         if (existingIndex >= 0) {
+            const existing = entries[existingIndex];
+            if (hasEntryEditDiff(existing, nextEditState, nextParagraphEdits)) {
+                const prevSnapshot = {
+                    pattern: existing.pattern,
+                    tags: existing.tags.slice(),
+                    editState: existing.editState,
+                    paragraphEdits: existing.paragraphEdits,
+                    updatedAt: existing.updatedAt
+                };
+                if (typeof entryData.pattern === "string" && entryData.pattern.trim()) {
+                    existing.pattern = entryData.pattern.trim();
+                }
+                const nextTags = Array.isArray(entryData.tags)
+                    ? sanitizeTags(entryData.tags)
+                    : extractGrammarTags(entryData.grammarCheck);
+                if (nextTags.length > 0) {
+                    existing.tags = nextTags;
+                }
+                if (nextEditState) {
+                    existing.editState = nextEditState;
+                } else {
+                    delete existing.editState;
+                }
+                if (nextParagraphEdits) {
+                    existing.paragraphEdits = nextParagraphEdits;
+                } else {
+                    delete existing.paragraphEdits;
+                }
+                existing.updatedAt = Date.now();
+
+                const stored = saveEntriesToStorage(entries);
+                if (!stored) {
+                    existing.pattern = prevSnapshot.pattern;
+                    existing.tags = prevSnapshot.tags;
+                    if (prevSnapshot.editState) {
+                        existing.editState = prevSnapshot.editState;
+                    } else {
+                        delete existing.editState;
+                    }
+                    if (prevSnapshot.paragraphEdits) {
+                        existing.paragraphEdits = prevSnapshot.paragraphEdits;
+                    } else {
+                        delete existing.paragraphEdits;
+                    }
+                    existing.updatedAt = prevSnapshot.updatedAt;
+                    showFeedback("ブラウザの保存容量が上限に達しているため更新できませんでした。", true);
+                    return;
+                }
+
+                updateHeaderCountBadge();
+                syncCurrentEntry();
+                if (modal && !modal.classList.contains("hidden")) {
+                    renderModalContent();
+                    showFeedback(`${targetLabel}の編集内容を更新しました。`);
+                }
+                onSaveToggle(true, existing, triggerBtn);
+                return;
+            }
+
             const removed = entries[existingIndex];
             entries.splice(existingIndex, 1);
             if (editingNoteId === removed.id) {
@@ -361,6 +622,8 @@ export function initExampleBook(options = {}) {
             pattern: typeof entryData.pattern === "string" ? entryData.pattern.trim() : "",
             tags,
             note: "",
+            ...(nextEditState ? { editState: nextEditState } : {}),
+            ...(nextParagraphEdits ? { paragraphEdits: nextParagraphEdits } : {}),
             savedAt: now,
             updatedAt: now
         };
@@ -570,6 +833,13 @@ export function initExampleBook(options = {}) {
                     patternSpan.textContent = entry.pattern;
                     metaDiv.appendChild(patternSpan);
                 }
+                const editedBadgeLabel = getSavedEditsBadgeLabel(entry);
+                if (editedBadgeLabel) {
+                    const editedSpan = document.createElement("span");
+                    editedSpan.className = "example-book-edited-badge";
+                    editedSpan.textContent = editedBadgeLabel;
+                    metaDiv.appendChild(editedSpan);
+                }
                 const dateSpan = document.createElement("span");
                 dateSpan.className = "example-book-item-date";
                 dateSpan.textContent = formatSavedDate(entry.savedAt);
@@ -578,7 +848,11 @@ export function initExampleBook(options = {}) {
 
                 selectBtn.addEventListener("click", () => {
                     closeModal();
-                    onSelect(entry.text, { startStudyMode: false });
+                    onSelect(entry.text, {
+                        startStudyMode: false,
+                        editState: sanitizeEditState(entry.editState),
+                        paragraphEdits: sanitizeParagraphEdits(entry.paragraphEdits)
+                    });
                 });
 
                 topDiv.appendChild(selectBtn);
@@ -657,7 +931,11 @@ export function initExampleBook(options = {}) {
                 studyBtn.title = "この例文を精読テストモードで開く";
                 studyBtn.addEventListener("click", () => {
                     closeModal();
-                    onSelect(entry.text, { startStudyMode: true });
+                    onSelect(entry.text, {
+                        startStudyMode: true,
+                        editState: sanitizeEditState(entry.editState),
+                        paragraphEdits: sanitizeParagraphEdits(entry.paragraphEdits)
+                    });
                 });
 
                 const noteBtn = document.createElement("button");
@@ -817,6 +1095,14 @@ export function initExampleBook(options = {}) {
                     }
                     if (!existing.note && normalized.note) {
                         existing.note = normalized.note;
+                        changed = true;
+                    }
+                    if (!existing.editState && normalized.editState) {
+                        existing.editState = normalized.editState;
+                        changed = true;
+                    }
+                    if (!existing.paragraphEdits && normalized.paragraphEdits) {
+                        existing.paragraphEdits = normalized.paragraphEdits;
                         changed = true;
                     }
                     if (changed) {
