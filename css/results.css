@@ -383,13 +383,6 @@ body.tree-fullscreen-open {
     }
 }
 
-.tree-container.is-edit-mode .tree-hl-token.is-edit-overridden .tree-token-hit {
-    fill: rgba(13, 148, 136, 0.1);
-    stroke: #0d9488;
-    stroke-width: 1.5;
-    stroke-dasharray: none;
-}
-
 .tree-container.is-edit-mode .tree-hl-token.is-edit-source .tree-token-hit {
     fill: rgba(37, 99, 235, 0.22);
     stroke: #2563eb;
@@ -754,10 +747,6 @@ body.tree-fullscreen-open {
     #en-chunks.is-edit-mode .chunk-hl-item:hover {
         box-shadow: 0 0 0 2px rgba(43, 122, 120, 0.45);
     }
-}
-
-#en-chunks.is-edit-mode .chunk-hl-item.is-edit-overridden {
-    box-shadow: 0 0 0 1.5px rgba(13, 148, 136, 0.55);
 }
 
 #en-chunks.is-edit-mode .chunk-hl-item.is-edit-source {

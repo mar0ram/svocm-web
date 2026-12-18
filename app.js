@@ -5923,7 +5923,7 @@ if (treeAiCorrectBtn) {
 
 // 3.7. 統語ツリー・チャンク共通の編集モード（ドラッグ／タップでの係り先変更・S/V/O/C/M役割変更・Undo / Reset）
 const TREE_EDIT_DEFAULT_HINT =
-  "変更したい単語・フレーズ（楕円）から新しい係り先へ線を引くか、タップ→係り先をタップして繋ぎ変えてください（1タップでS/V/O/C/M変更・同じ要素を2回タップでROOT）。";
+  "変更したい単語・フレーズ（楕円）から新しい係り先へ線を引くか、タップ→係り先をタップして繋ぎ変えてください（1タップでS/V/O/C/Mの役割変更もできます）。";
 const CHUNK_EDIT_DEFAULT_HINT =
   "変更したいチャンクから別のチャンクへ線を引くか、タップ→係り先タップで繋ぎ変えてください（1タップでS/V/O/C/Mの役割変更もできます）。";
 
@@ -6628,7 +6628,7 @@ function updateTreeEditHint() {
   if (treeEditSelectedSource !== null) {
     const label = treeEditSelectedSource.label || "";
     setTreeEditHint(
-      `「${label}」を選択中：新しい係り先の単語またはフレーズ（楕円）をタップするか、上の役割ボタンで変更してください（もう一度「${label}」をタップでROOT／余白タップで解除）。`,
+      `「${label}」を選択中：新しい係り先の単語またはフレーズ（楕円）をタップするか、上の役割ボタン（S/V/O/C/M）で変更してください（同じ要素または余白タップで解除）。`,
       "tree"
     );
     setTreeEditHint(
@@ -6642,7 +6642,6 @@ function updateTreeEditHint() {
 }
 
 function syncTreeEditOverlay() {
-  const overriddenIds = new Set(currentTreeOverrides.map((o) => o.token_id));
   const activeSource =
     treeEditDragState && treeEditDragState.isDragging
       ? treeEditDragState.source
@@ -6660,7 +6659,6 @@ function syncTreeEditOverlay() {
 
     treeContainer.querySelectorAll(".tree-hl-token[data-token-id]").forEach((el) => {
       const tid = Number(el.dataset.tokenId);
-      el.classList.toggle("is-edit-overridden", isTreeEditMode && overriddenIds.has(tid));
       el.classList.toggle("is-edit-source", isTreeEditMode && activeSourceIdSet.has(tid));
     });
 
@@ -6687,12 +6685,7 @@ function syncTreeEditOverlay() {
         activeSource &&
         elKey &&
         elKey === activeSource.hlKey;
-      const isOverriddenChunk =
-        isTreeEditMode &&
-        elIds.length > 0 &&
-        getTreeEditExternalRoots(elIds).some((t) => overriddenIds.has(t.id));
       el.classList.toggle("is-edit-source", Boolean(isMatchedSource));
-      el.classList.toggle("is-edit-overridden", Boolean(isOverriddenChunk));
     });
   }
 }
@@ -7381,7 +7374,7 @@ function initTreeEditControls() {
         return;
       }
 
-      // タップ操作（1回目：移動元を選択 / 2回目：係り先確定 / 同じ要素を2回：ROOT）
+      // タップ操作（1回目：選択＆役割変更バー表示 / 2回目：別要素へ接続・同じ要素なら選択解除）
       const tapped = state.source;
       if (treeEditSelectedSource === null) {
         treeEditSelectedSource = tapped;
@@ -7393,17 +7386,7 @@ function initTreeEditControls() {
         treeEditSelectedSource.kind === tapped.kind &&
         treeEditSelectedSource.hlKey === tapped.hlKey
       ) {
-        const rootId = resolveTreeEditTargetHeadId(tapped);
-        treeEditSelectedSource = null;
-        treeEditDetailTokenId = null;
-        isTreeEditDetailOpen = false;
-        updateTreeEditRoleBar();
-        if (Number.isInteger(rootId)) {
-          applyTreeDependencyOverrides([rootId], rootId);
-        } else {
-          syncTreeEditOverlay();
-          updateTreeEditHint();
-        }
+        clearTreeEditSelection();
       } else if (canConnectTreeEditEntities(treeEditSelectedSource, tapped)) {
         const source = treeEditSelectedSource;
         treeEditSelectedSource = null;
